@@ -16,7 +16,7 @@
 |参数|说明|
 |---|---|
 |upload|必传，接收文件及进度、取消信号，返回地址|
-|maxSize|单个文件的字节上限，默认 20 MiB|
+|maxSize|单个文件的字节上限，普通适配器默认 20 MiB，serverUpload 自动读取服务端上限，最高 5 GiB|
 |disabled、placeholder|只读状态与空白提示|
 |@busy|上传期间为 true，适合禁用提交按钮|
 |@uploaded、@error|上传成功的文件对象或失败消息|

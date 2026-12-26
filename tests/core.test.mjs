@@ -55,6 +55,7 @@ test('按端裁剪，品牌传递，拒绝覆盖已有工程', () => {
       assert.ok(existsSync(file(p)))
     for (const p of [
       'apps/admin/node_modules',
+      'packages/pro/examples',
       'apps/admin/dist',
       'apps/mobile',
       'apps/desktop',

@@ -1,0 +1,71 @@
+# Kivo Server
+
+单项目单数据库。NestJS、Fastify、Drizzle，默认监听 127.0.0.1:3100。后台、桌面、手机和微信端使用同一套 HTTP API。所有命令从项目根目录执行。
+
+## 本地使用
+
+- 单独启动用 `pnpm dev:server`，数据库默认位于 apps/server/.kivo-data/kivo.sqlite。
+- 模板仓库默认使用 `pnpm dev` 或 `pnpm dev:admin` 同时启动后台与服务端，先释放 5173 和 3100 端口。选择后台和服务端认证模块生成的新项目直接运行 `pnpm dev`。首次安装请执行 `pnpm install`。
+- 初次启动未指定管理员密码时，开发模式在数据目录 initial-password 写入随机密码。账号 admin，保存密码后删除该文件。不会自动重置已有账号。可提前在 apps/server/.env 设置 KIVO_ADMIN_PASSWORD，按需设置 KIVO_EDITOR_PASSWORD 和 KIVO_VIEWER_PASSWORD，长度为 6 至 256 个字符。只在对应账号不存在时初始化。
+- [接口调试](http://localhost:3100/docs) · [OpenAPI](http://localhost:3100/openapi.json) · [健康检查](http://localhost:3100/api/v1/health)
+- `pnpm test:server` 使用临时 SQLite。KIVO_TEST_PG 只能指向全新隔离测试数据库，测试会建表和写入测试数据。
+
+## 端和权限
+
+写请求加 X-Kivo-Request 请求头，值为 1。POST /api/v1/auth/login 接收 account、password 和 client。admin 和 website 使用 HttpOnly Cookie，desktop、app、weixin 返回 data.token，后续使用 Authorization Bearer 请求头，令牌只存入各端安全存储。会话七天过期。client 是登录时声明的入口，不能证明设备身份。管理接口要求后台会话。权限管理和发送通知仅限管理员。系统日志、系统设置默认仅管理员可见，可分别授权查看。修改上传策略还需系统设置的编辑权限。工作台和个人中心不参与菜单授权。不同会话可单独撤销。业务接口必须额外检查操作和资源归属，前端菜单隐藏不构成授权。
+
+| 方法与路径（统一前缀 /api/v1） | 用途 |
+| --- | --- |
+| GET /auth/me、GET /auth/sessions | 当前身份、本人有效会话 |
+| GET、PUT、DELETE /auth/avatar | 读取、替换或删除本人头像。PUT 提交 png 字段（Base64 编码的方形 PNG，边长不超过 256 像素） |
+| POST /auth/password | 本人提交 currentPassword 和 newPassword（6 至 256 个字符），成功后所有端重新登录 |
+| DELETE /auth/sessions/{id}、POST /auth/logout | 撤销本人的指定会话、退出当前会话 |
+| GET /permissions、PUT /admin/permissions | 当前角色菜单和管理员配置 |
+| GET /admin/database | 当前数据库类型、版本、名称和查询耗时。SQLite 显示实际文件路径，PostgreSQL 显示主机、端口、账号、连接方式、连接池上限及可用的服务端 IP，不返回密码和连接串 |
+| GET /admin/logs/{kind} | access 或 audit，最近 7 天。page 从 1 开始，size 可选 10、20、50、100。client、q、errors=1 用于筛选，翻页传回首屏 before（毫秒时间戳）。返回 items、total、errorCount、page、size、before |
+| GET、PUT /admin/upload | GET 额外返回拥有系统设置查看权限的用户可见的 storageRoot（含末尾分隔符）与 separator。获取或保存通用文件上传策略，包含 directory、enabled、maxMB、types（预设 MIME）、extensions（不含前导点的扩展名数组）和 allowAll（默认 false） |
+| GET /files/limits | 登录后读取 enabled、maxSize、chunkSize，大小单位为字节 |
+| POST /files/chunks/{id} | 任务 ID 为 32 位随机小写十六进制字符。按顺序发送 multipart 字段 file，查询参数 offset 和 total 均为字节。每片 8 MiB，末片可更小。返回下一片 offset 或最终 id、url。 |
+| DELETE /files/chunks/{id} | 取消自己的任务，清理未完成文件。每小时清理超过 24 小时未推进的任务。 |
+| POST /files、GET /files/{id} | multipart 字段 file，默认 20 MiB，支持自定义后缀或允许所有格式。访客只读，文件限本人访问 |
+| POST /admin/notifications | 发送 recipient 和 message |
+| GET /notifications、PATCH /notifications/{id}/read | 本人分页消息和同步已读，page 从 1 开始，size 上限 100 |
+
+大文件建议使用内置 serverUpload，默认策略仍为 20 MiB。反向代理需允许至少 9 MiB 请求体，分片请求应路由到同一服务实例。
+
+后台接入后每 30 秒检查最新一页通知，优先用 Kiki 提醒。其他客户端可调用相同接口。上传组件和富文本的 upload 属性可传入 apps/admin/src/server.ts 导出的 serverUpload。公开站点使用本地预览，绝不向公开站点提供真实凭据。
+
+## 管理后台
+
+使用管理后台的管理员会话，在「系统管理」打开以下页面。纯前端预览和其他客户端没有管理权限。
+
+- 系统设置（`/settings`）中的「数据库状态」只读展示当前连接，支持重新检测。连接参数由服务端启动时读取，管理后台不接收或导出数据库凭据。DATABASE_TIMEOUT_SECONDS 支持 1–60 秒，SQLite 为锁等待时间，默认 3 秒，PostgreSQL 为建连超时，默认 5 秒。DATABASE_POOL_SIZE 仅 PostgreSQL 使用，范围 1–100，默认 10。修改连接信息请更新服务端环境变量并重启。切换前安排数据迁移和备份。
+- 系统日志（`/logs`）区分访问日志和操作审计，按最近 7 天内全部匹配记录分页。刷新可获取新日志。
+- 系统设置（`/settings`）中的「文件上传」仅启用 upload 时显示。具有编辑权限的用户可关闭新上传、调整单文件上限（1–5120 MiB，最高 5 GiB）和类型白名单，保存后持久化在数据库。存储子目录 directory 相对上传根目录，默认 files，可用 media/images 等路径。页面展示服务端绝对路径（容器部署时为容器内路径）和当前站点的同源上传 URL。新上传按文件记录目录，历史文件仍从原目录读取，不能删除旧目录。个人头像独立存放。可单独使用自定义扩展名（最多 100 种，例如 docx、zip、tar.gz），或开启「允许所有格式」接收无后缀文件。扩展名只匹配文件名，不验证内容。未通过预设类型检测的文件强制下载，仍受大小和身份限制。
+
+## 日志与部署
+
+数据目录下 access.jsonl 记录访问，audit.jsonl 记录写操作和拒绝访问。两者通过 requestId 关联。client 记录来源端，source 区分会话和自报，area 区分 admin 和 shared。运行 `pnpm logs:server audit desktop` 或 `pnpm logs:server access admin admin`，最后两个参数分别筛选端和账号。服务端启动时及运行期间每 7 天清理一次，删除超过 7 天的记录。批次之间已过期的记录在日志页不可见，磁盘文件会在下次清理时更新。每个服务实例使用独立的日志目录。
+
+### 独立存储路径
+
+本地开发在 apps/server/.env 设置，生产环境注入环境变量。相对路径以 KIVO_DATA_DIR 为基准，也可使用绝对路径。未指定时保留原位置。容器内请使用已挂载的持久卷路径。
+
+```dotenv
+KIVO_SQLITE_PATH=/data/database/kivo.sqlite
+KIVO_UPLOAD_ROOT=/data/uploads
+```
+
+上传子目录为 files 时，新文件保存到 /data/uploads/files。后台可直接修改子目录。更换根目录前请停服备份，按原相对结构复制所有上传子目录。SQLite 需停服后迁移数据库及同名 -wal、-shm 文件（如有），空路径会新建数据库。确认迁移成功后再清理原文件。
+
+SQLite 模式下，系统设置展示 DATABASE_URL 的 PostgreSQL 地址摘要（标准单主机 URL，不读取查询参数），不主动连接。启用后显示实际连接信息。
+
+切换 PostgreSQL 时设置 DATABASE_DRIVER=postgres 和 DATABASE_URL，指向为该项目准备的独立数据库。已有 SQLite 数据不会自动迁移。服务启动创建缺失的表和索引。可通过 KIVO_DATA_DIR 指定持久卷，默认文件和日志均在此目录。生产部署使用 NODE_ENV=production、HTTPS 同源反向代理 /api/v1 和后端私有端口，设置 KIVO_ADMIN_PASSWORD，前端构建设置 VITE_KIVO_SERVER=true。接口手册默认关闭。服务端执行 pnpm build:server 后运行 pnpm --filter @kit/server start，生产配置由进程环境注入。
+
+## 按需生成
+
+`pnpm cli ../api --yes --apps server --modules core` 只生成核心。可选 database、auth、permission、upload、notification，逗号分隔，自动补齐依赖。通过 --database postgres 选择 PostgreSQL。查看模块用 `pnpm kivo list`。在裁剪项目中运行 `pnpm kivo add upload ../Kivo` 从可信的完整源码目录补装模块，再运行 pnpm install。仅核心模式无业务身份，添加认证后按需设置 project.config.json 的 server.connected。
+
+## Docker
+
+先执行 pnpm install 生成锁文件。在终端安全设置 KIVO_ADMIN_PASSWORD 后，从项目根目录运行 `docker compose -f apps/server/compose.yaml up -d --build`。默认 SQLite，使用 PostgreSQL 时传入 DATABASE_DRIVER=postgres 和外部数据库的 DATABASE_URL。容器仅对宿主机本地开放 3100，需通过 HTTPS 部署后台和反向代理。数据卷同时包含文件、数据库和日志，应独立备份。

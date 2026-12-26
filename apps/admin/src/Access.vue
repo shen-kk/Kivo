@@ -1,9 +1,25 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowDown, ArrowUp, Table2, RotateCcw, Check } from '@lucide/vue'
+import {
+  ShieldCheck,
+  ScrollText,
+  SlidersHorizontal,
+  ArrowDown,
+  ArrowUp,
+  Table2,
+  RotateCcw,
+  Check,
+} from '@lucide/vue'
 import { Button, Input, Checkbox, Switch, Modal } from '@kit/ui'
-import { demoFor } from './catalog'
-import { menus, defaultMenus, saveMenus, profiles, operations, type MenuEntry } from './access'
+import {
+  menus,
+  defaultMenus,
+  saveMenus,
+  profiles,
+  actionsFor,
+  isSystem,
+  type MenuEntry,
+} from './access'
 function copy() {
   return JSON.parse(JSON.stringify(menus.value)) as MenuEntry[]
 }
@@ -16,15 +32,7 @@ const invalid = computed(() => {
     !title
       ? '请输入菜单名称'
       : titles.indexOf(title) !== i ||
-          [
-            '工作台',
-            '菜单与权限',
-            '偏好设置',
-            '开发文档',
-            '系统管理',
-            '应用页面',
-            '组件演示',
-          ].includes(title)
+          ['个人中心', '工作台', '偏好设置', '开发文档', '系统管理', '应用页面'].includes(title)
         ? '名称重复，请修改'
         : '',
   )
@@ -32,14 +40,26 @@ const invalid = computed(() => {
 const role = ref('editor')
 const saveError = ref(false)
 const reset = ref(false)
+const icons: Record<string, typeof Table2> = {
+  access: ShieldCheck,
+  logs: ScrollText,
+  settings: SlidersHorizontal,
+}
+function canMove(i: number, by: number) {
+  const other = entries.value[i + by]
+  return !!other && isSystem(other.key) === isSystem(entries.value[i].key)
+}
 function move(i: number, by: number) {
   const [item] = entries.value.splice(i, 1)
   entries.value.splice(i + by, 0, item)
 }
 const emit = defineEmits(['saved'])
-function save() {
-  if (invalid.value.some(Boolean)) return
-  saveError.value = !saveMenus(entries.value)
+const saving = ref(false)
+async function save() {
+  if (saving.value || invalid.value.some(Boolean)) return
+  saving.value = true
+  saveError.value = !(await saveMenus(entries.value))
+  saving.value = false
   if (!saveError.value) {
     entries.value = copy()
     emit('saved')
@@ -53,7 +73,7 @@ function defaults() {
 </script>
 <template>
   <div class="access">
-    <div class="bar">
+    <div v-if="entries.length" class="bar">
       <div class="role-group">
         <strong>角色权限</strong>
         <div class="roles">
@@ -70,23 +90,27 @@ function defaults() {
       <span class="pending" v-if="dirty" role="status">有未保存的更改</span>
       <div class="commands">
         <Button @click="reset = true"><RotateCcw :size="15" />恢复默认</Button
-        ><Button type="primary" :disabled="!dirty || invalid.some(Boolean)" @click="save"
+        ><Button
+          type="primary"
+          :loading="saving"
+          :disabled="!dirty || invalid.some(Boolean)"
+          @click="save"
           ><Check :size="16" />保存更改</Button
         >
       </div>
     </div>
     <p v-if="saveError" role="alert" class="problem">
-      保存失败，请检查浏览器存储权限后重试。草稿已保留。
+      保存失败，请检查连接和权限后重试。草稿已保留。
     </p>
-    <div class="matrix">
-      <div class="menu-line labels">
+    <div class="matrix" :inert="saving">
+      <div v-if="entries.length" class="menu-line labels">
         <span>菜单名称</span><span>路径</span><span>排序</span
         ><span>启用 {{ enabled.length }} / {{ entries.length }}</span
         ><span>操作权限</span>
       </div>
       <div v-for="(entry, i) in entries" :key="entry.key" class="menu-line">
         <div class="menu-info">
-          <component class="menu-icon" :is="demoFor(entry.key)?.icon ?? Table2" />
+          <component :is="icons[entry.key] ?? Table2" class="menu-icon" />
           <div>
             <Input
               v-model:value="entry.title"
@@ -104,22 +128,23 @@ function defaults() {
         </div>
         <code>/{{ entry.key }}</code>
         <div class="sort">
-          <button :title="'上移' + entry.title" :disabled="!i" @click="move(i, -1)">
+          <button :title="'上移' + entry.title" :disabled="!canMove(i, -1)" @click="move(i, -1)">
             <ArrowUp :size="16" />
           </button>
-          <button
-            :title="'下移' + entry.title"
-            :disabled="i === entries.length - 1"
-            @click="move(i, 1)"
-          >
+          <button :title="'下移' + entry.title" :disabled="!canMove(i, 1)" @click="move(i, 1)">
             <ArrowDown :size="16" />
           </button>
         </div>
-        <Switch v-model:checked="entry.visible" :aria-label="'显示' + entry.title" />
+        <Switch
+          :disabled="entry.key === 'access'"
+          v-model:checked="entry.visible"
+          :aria-label="'显示' + entry.title"
+        />
         <div class="options">
           <b class="sr-only">{{ entry.title }}</b>
+          <span v-if="entry.key === 'access'">仅系统管理员</span>
           <Checkbox
-            v-for="op in demoFor(entry.key) ? operations.slice(0, 1) : operations"
+            v-for="op in actionsFor(entry.key)"
             :key="op.key"
             :aria-label="entry.title + op.label"
             :disabled="
@@ -142,7 +167,7 @@ function defaults() {
           </Checkbox>
         </div>
       </div>
-      <p v-if="!entries.length">暂无可配置页面。</p>
+      <p class="empty" v-if="!entries.length">暂无可配置页面，添加业务页面后可在这里分配权限。</p>
     </div>
     <Modal v-model:open="reset" title="恢复默认菜单与权限" ok-text="恢复" @ok="defaults"
       >将替换当前草稿，点击保存更改后才会生效。</Modal
@@ -150,6 +175,11 @@ function defaults() {
   </div>
 </template>
 <style scoped>
+.empty {
+  padding: 36px 16px;
+  color: var(--muted);
+  text-align: center;
+}
 .access {
   background: var(--surface);
   border: 1px solid var(--line);

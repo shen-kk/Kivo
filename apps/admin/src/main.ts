@@ -1,4 +1,5 @@
-import { catalog } from './catalog'
+import { connected } from './server'
+import { syncIdentity } from './access'
 import { tablePolicy } from '@kit/pro'
 import { plugins } from './plugins'
 import { setIdentity, profiles, identity, permitted, landing, allowed } from './access'
@@ -9,10 +10,16 @@ import App from './App.vue'
 import { pages } from './pages'
 import './style.css'
 const routes = [
+  ...(connected
+    ? ['logs', 'settings'].map((key) => ({
+        path: '/' + key,
+        component: () => import('./SystemPage.vue'),
+      }))
+    : []),
+  ...(connected ? [{ path: '/profile', component: () => import('./Profile.vue') }] : []),
   { path: '/login', component: () => import('./Login.vue') },
   { path: '/access', component: () => import('./Access.vue') },
   { path: '/overview', component: () => import('./Overview.vue') },
-  ...catalog.map(({ key }) => ({ path: '/' + key, component: () => import('./Showcase.vue') })),
   ...pages.map((schema) => ({
     path: '/' + schema.key,
     component: () => import('@kit/pro/ListPage'),
@@ -32,7 +39,12 @@ if (/^[a-z0-9-]+\/$/.test(relative))
     '',
     location.pathname.slice(0, -1) + location.search + location.hash,
   )
-if (import.meta.env.VITE_KIVO_PREVIEW === 'true' && location.search === '?preview=1') {
+if (connected) await syncIdentity().catch(() => setIdentity(null))
+if (
+  !connected &&
+  import.meta.env.VITE_KIVO_PREVIEW === 'true' &&
+  location.search === '?preview=1'
+) {
   setIdentity(profiles[0])
   history.replaceState(history.state, '', location.pathname)
 }

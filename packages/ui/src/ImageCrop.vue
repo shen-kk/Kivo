@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref, onBeforeUnmount, watch } from 'vue'
 import Button from 'ant-design-vue/es/button'
-const props = withDefaults(defineProps<{ size?: number; disabled?: boolean }>(), { size: 512 })
+const props = withDefaults(
+  defineProps<{ size?: number; disabled?: boolean; confirmText?: string; avatarMode?: boolean }>(),
+  { size: 512, confirmText: '确认裁剪' },
+)
 const emit = defineEmits<{ crop: [file: File] }>()
 const canvas = ref<HTMLCanvasElement>(),
   input = ref<HTMLInputElement>()
@@ -17,6 +20,49 @@ let source: HTMLImageElement | undefined,
 function reset() {
   x.value = y.value = 0
   zoom.value = 1
+}
+const limit = (v: number) => Math.max(-100, Math.min(100, v))
+let drag: { id: number; left: number; top: number; scaleX: number; scaleY: number } | undefined
+function begin(e: PointerEvent) {
+  const el = canvas.value,
+    img = source
+  if (
+    !props.avatarMode ||
+    !el ||
+    !img ||
+    props.disabled ||
+    busy.value ||
+    e.button !== 0 ||
+    !e.isPrimary
+  )
+    return
+  const side = Math.min(img.naturalWidth, img.naturalHeight) / zoom.value
+  const scale = (length: number) =>
+    length > side ? (200 * side) / (el.clientWidth * (length - side)) : 0
+  el.setPointerCapture(e.pointerId)
+  drag = {
+    id: e.pointerId,
+    left: e.clientX,
+    top: e.clientY,
+    scaleX: scale(img.naturalWidth),
+    scaleY: scale(img.naturalHeight),
+  }
+}
+function move(e: PointerEvent) {
+  if (!drag || drag.id !== e.pointerId || props.disabled || busy.value) return
+  x.value = limit(x.value - (e.clientX - drag.left) * drag.scaleX)
+  y.value = limit(y.value - (e.clientY - drag.top) * drag.scaleY)
+  drag.left = e.clientX
+  drag.top = e.clientY
+}
+function nudge(e: KeyboardEvent) {
+  if (!props.avatarMode || props.disabled || busy.value) return
+  if (e.key === 'ArrowLeft') x.value = limit(x.value + 5)
+  else if (e.key === 'ArrowRight') x.value = limit(x.value - 5)
+  else if (e.key === 'ArrowUp') y.value = limit(y.value + 5)
+  else if (e.key === 'ArrowDown') y.value = limit(y.value - 5)
+  else return
+  e.preventDefault()
 }
 function draw() {
   const c = canvas.value,
@@ -86,21 +132,46 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div class="kit-crop">
+  <div class="kit-crop" :class="{ roundCrop: avatarMode }">
     <input ref="input" type="file" hidden accept="image/png,image/jpeg,image/webp" @change="pick" />
-    <canvas v-show="ready" ref="canvas" aria-label="方形裁剪预览" />
+    <div v-if="avatarMode && !ready" class="picker">
+      <Button :disabled="disabled || busy" @click="input?.click()">选择图片</Button>
+      <p>{{ busy ? '正在解码…' : '支持 PNG、JPEG、WebP，最大 10 MB' }}</p>
+    </div>
+    <canvas
+      v-show="ready"
+      ref="canvas"
+      :tabindex="avatarMode ? 0 : undefined"
+      :aria-label="avatarMode ? '头像预览，可拖动或按方向键调整位置' : '方形裁剪预览'"
+      @pointerdown="begin"
+      @pointermove="move"
+      @lostpointercapture="drag = undefined"
+      @keydown="nudge"
+    />
     <div>
-      <Button :disabled="disabled || busy" @click="input?.click()">{{
+      <p v-if="avatarMode && ready">放大后可拖动图片或用方向键调整位置</p>
+      <Button v-if="!avatarMode" :disabled="disabled || busy" @click="input?.click()">{{
         ready ? '重新选择' : '选择图片'
       }}</Button>
       <p v-if="error" role="alert">{{ error }}</p>
-      <p v-if="!ready">{{ busy ? '正在解码…' : '支持 PNG、JPEG、WebP，最大 10 MB' }}</p>
-      <fieldset v-else :disabled="disabled || busy">
+      <p v-if="!ready && !avatarMode">
+        {{ busy ? '正在解码…' : '支持 PNG、JPEG、WebP，最大 10 MB' }}
+      </p>
+      <fieldset v-if="ready" :disabled="disabled || busy">
         <label>缩放<input type="range" min="1" max="4" step=".01" v-model.number="zoom" /></label>
-        <label>水平<input type="range" min="-100" max="100" v-model.number="x" /></label>
-        <label>垂直<input type="range" min="-100" max="100" v-model.number="y" /></label>
+        <label v-if="!avatarMode"
+          >水平<input type="range" min="-100" max="100" v-model.number="x"
+        /></label>
+        <label v-if="!avatarMode"
+          >垂直<input type="range" min="-100" max="100" v-model.number="y"
+        /></label>
+        <Button v-if="avatarMode" :disabled="disabled || busy" @click="input?.click()"
+          >重新选择</Button
+        >
         <Button @click="reset" :disabled="disabled || busy">重置</Button>
-        <Button type="primary" :disabled="disabled" :loading="busy" @click="crop">确认裁剪</Button>
+        <Button type="primary" :disabled="disabled" :loading="busy" @click="crop">{{
+          confirmText
+        }}</Button>
       </fieldset>
     </div>
   </div>
@@ -143,5 +214,54 @@ p {
 }
 p[role='alert'] {
   color: var(--bad);
+}
+.roundCrop {
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+.picker {
+  padding: 48px 10px;
+  border: 1px dashed var(--line);
+  background: var(--hover);
+  border-radius: var(--radius);
+  width: 100%;
+}
+.roundCrop canvas {
+  width: min(100%, 168px);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 4px var(--surface),
+    0 0 0 5px var(--line);
+  cursor: grab;
+  touch-action: none;
+}
+.roundCrop canvas:active {
+  cursor: grabbing;
+}
+.roundCrop canvas:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+}
+.roundCrop > div {
+  max-width: 100%;
+}
+.roundCrop input {
+  flex: 1;
+  min-width: 0;
+}
+.roundCrop fieldset {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0;
+}
+.roundCrop label {
+  width: 100%;
+  margin: 10px 0;
+}
+.roundCrop button + button {
+  margin-left: 0;
 }
 </style>

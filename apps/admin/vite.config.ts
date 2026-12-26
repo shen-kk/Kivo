@@ -4,6 +4,7 @@ import tailwind from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [vue(), tailwind()],
+  server: { proxy: { '/api/v1': 'http://127.0.0.1:3100' } },
   clearScreen: false,
   build: {
     target: 'es2022',

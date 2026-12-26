@@ -194,6 +194,15 @@
             >主题色 <input type="color" id="primary" value="#3264ed" /><span id="hex"></span
           ></label>
           <fieldset id="apps"><legend>目标平台</legend></fieldset>
+          <fieldset id="services" hidden>
+            <legend>服务端模块</legend>
+            <label
+              >存储<select id="database">
+                <option value="sqlite">SQLite</option>
+                <option value="postgres">PostgreSQL</option>
+              </select></label
+            >
+          </fieldset>
           <fieldset id="plugins"><legend>功能与示例</legend></fieldset>
         </section>
         <aside>

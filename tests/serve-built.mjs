@@ -17,7 +17,10 @@ for (const [app, port] of [
   ['desktop', 4186],
   ['docs', 4187],
 ]) {
-  const dir = resolve('apps', app, app === 'docs' ? '.vitepress/dist' : 'dist')
+  const dir =
+    app === 'admin'
+      ? resolve('test-results/admin-build')
+      : resolve('apps', app, app === 'docs' ? '.vitepress/dist' : 'dist')
   createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://127.0.0.1')

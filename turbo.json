@@ -15,6 +15,7 @@
       ],
       "env": [
         "VITE_API_BASE",
+        "VITE_KIVO_SERVER",
         "PUBLIC_ADMIN_URL",
         "PUBLIC_DOCS_URL",
         "VITE_DOCS_URL"

@@ -21,16 +21,19 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-使用本地开发账号 `admin` 和密码 `123456` 登录[工作台](http://localhost:5173/overview)。左侧「组件演示」提供 15 个可操作示例。其他角色与上线要求见[管理后台](apps/docs/admin.md)。
+使用服务端账号 `admin` 和首次启动生成的 `apps/server/.kivo-data/initial-password` 中的密码登录[工作台](http://localhost:5173/overview)。后台只保留工作台和系统功能。公共组件示例在独立开发手册中。其他角色与上线要求见[管理后台](apps/docs/admin.md)。
 
 | 应用 | 启动命令 | 本地入口 |
 | --- | --- | --- |
 | Vue 3 管理后台 | pnpm dev:admin | [5173](http://localhost:5173) |
 | Astro 官网 | pnpm dev:website | [4321](http://localhost:4321) |
 | Tauri 桌面前端 | pnpm dev:desktop-web | [1420](http://localhost:1420) |
+| [Kivo Server](apps/server/README.md) | pnpm dev:server | [3100](http://localhost:3100/docs) |
 | Nitro Mock | pnpm dev:mock | [OpenAPI](http://localhost:3001/openapi.json) |
 | VitePress 手册 | pnpm dev:docs | [5174](http://localhost:5174) |
 | uni-app x | 用 HBuilderX 打开 apps/mobile | [设备运行说明](apps/mobile/README.md) |
+
+用 `pnpm dev:stack` 同时运行后台与真实服务端，初始登录方式见[服务端手册](apps/server/README.md)。
 
 也可直接使用 `pnpm dev:all` 一次启动所选的 Web 开发服务、桌面前端和 Mock。启动桌面原生开发前先退出该命令以释放 1420 端口。各服务可以在不同终端独立运行。官网跳转到后台和文档时需要启动对应服务。正式部署请设置 PUBLIC_ADMIN_URL、PUBLIC_DOCS_URL 和 VITE_DOCS_URL。
 
@@ -44,7 +47,7 @@ pnpm generate:page products 商品
 pnpm dev:admin
 ```
 
-访问 [商品管理](http://localhost:5173/products)。目标目录须为新目录，使用其他项目时先停止已占用的 5173 服务。应用参数可从 admin、website、desktop、mobile、mock、docs 中选择，省略时选择全部。生成器复制所选应用及依赖的公共源码，跳过构建产物、node_modules 和本地环境文件。生成后请保留新项目自己的 pnpm-lock.yaml。
+访问 [商品管理](http://localhost:5173/products)。目标目录须为新目录，使用其他项目时先停止已占用的 5173 服务。应用参数可从 admin、website、desktop、mobile、server、mock、docs 中选择，省略时选择全部。生成器复制所选应用及依赖的公共源码，跳过构建产物、node_modules 和本地环境文件。生成后请保留新项目自己的 pnpm-lock.yaml。
 
 更换产品名和主色请编辑 [project.config.json](project.config.json)，执行 `pnpm brand:sync` 并重启服务。应用标识与品牌名独立，发布前请替换 com.shenkk.kivo 和各平台 AppID。图标源文件见 apps/desktop/logo.svg 和 packages/design/src/index.ts。
 

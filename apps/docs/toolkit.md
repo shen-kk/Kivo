@@ -10,26 +10,24 @@
 npm exec --yes --package=https://shen-kk.github.io/Kivo/create/create-kivo-0.1.0.tgz -- create-kivo
 ```
 
-也可以从 Kivo 仓库根目录执行以下命令，生成仅含后台和文档的精简项目。
+也可以从 Kivo 仓库根目录执行以下命令，生成仅含后台和文档的项目。
 
 ```sh
-pnpm cli ../shop --yes --name 商店 --apps admin,docs --primary "#3264ed" --minimal --disable assistant
+pnpm cli ../shop --yes --name 商店 --apps admin,docs --primary "#3264ed" --disable assistant
 cd ../shop
 pnpm install
 pnpm generate:page products 商品
 pnpm dev:all
 ```
 
-访问 http://localhost:5173/products 。本地账号 admin，密码 123456。开发数据保存在本地或 Mock，正式环境应接入真实服务端认证与授权。移动端仅使用 HBuilderX 打开 apps/mobile。桌面原生开发用 pnpm dev:desktop，先停掉占用 1420 的前端服务。
+访问 http://localhost:5173/products 。包含服务端认证时使用 admin 和服务端初始密码。仅前端示例使用 admin 和 123456。开发数据保存在本地或 Mock，正式环境应接入真实服务端认证与授权。移动端仅使用 HBuilderX 打开 apps/mobile。桌面原生开发用 pnpm dev:desktop，先停掉占用 1420 的前端服务。
 
 ## 内置扩展目录
 
-运行 `pnpm plugins` 查看配置，使用 `pnpm plugins examples on` 打开演示分组，修改后重启。功能开关保留公共源码，选平台时才裁剪应用和对应工作区依赖。
+运行 `pnpm plugins` 查看配置，服务端可通过 [模块清单](./server) 单独配置，修改后重启。功能开关保留公共源码，选平台时才裁剪应用和对应工作区依赖。
 
 | 开关 | 作用 |
 | --- | --- |
-| examples | 后台组件演示路由和菜单，精简模式默认关闭 |
-| editor / upload / excel | 分别控制富文本、上传和 Excel 示例，依赖 examples |
 | assistant | 后台和桌面新用户的助手默认值，已有偏好优先 |
 | exportCsv | 通用表格 CSV 导出，仍受角色权限约束 |
 

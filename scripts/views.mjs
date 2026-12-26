@@ -10,9 +10,9 @@ export function checkView(entry, code) {
   if (
     !/^[a-z][a-z0-9-]*\.ts$/.test(entry) ||
     entry.startsWith('demo-') ||
-    ['overview.ts', 'login.ts', 'access.ts'].includes(entry)
+    ['settings.ts', 'logs.ts', 'profile.ts', 'overview.ts', 'login.ts', 'access.ts'].includes(entry)
   )
-    fail('标准列表仅接收 .ts 配置，overview、login 和 access 为系统保留')
+    fail('标准列表仅接收 .ts 配置，settings、logs、profile、overview、login 和 access 为系统保留')
   const file = ts.createSourceFile(entry, code, ts.ScriptTarget.Latest, true)
   const names = new Set()
   let helper = false

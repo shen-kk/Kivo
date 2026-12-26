@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --port 5173 --strictPort",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "dev:connected": "vite --mode connected --port 5173 --strictPort"
   },
   "dependencies": {
     "@kit/data": "workspace:*",

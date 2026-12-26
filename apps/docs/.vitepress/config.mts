@@ -59,6 +59,7 @@ export default defineConfig({
           { text: '管理后台与权限', link: '/admin' },
           { text: '生成项目与列表', link: '/lists' },
           { text: '数据源与 Mock', link: '/source' },
+          { text: 'Kivo Server', link: '/server' },
           { text: '平台与发布', link: '/platforms' },
         ],
       },

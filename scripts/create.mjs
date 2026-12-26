@@ -9,6 +9,7 @@ const read = (name) => JSON.parse(readFileSync(join(source, name), 'utf8'))
 const excluded = new Set([
   'node_modules',
   'target',
+  '.kivo-data',
   'gen',
   'dist',
   '.astro',

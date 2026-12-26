@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { api, connected, hasModule } from './server'
 import { t, english, switchLanguage } from './locale'
 import {
   provide,
@@ -13,8 +14,11 @@ import {
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  SlidersHorizontal,
+  ScrollText,
   LayoutDashboard,
   ShieldCheck,
+  UserRound,
   LogOut,
   Sun,
   Moon,
@@ -28,15 +32,21 @@ import {
   FolderOpen,
   Search,
   X,
-  BookOpen,
   Table2,
-  SlidersHorizontal,
   Maximize,
   Minimize,
   Menu,
 } from '@lucide/vue'
-import { demoFor, Blocks } from './catalog'
-import { identity, profiles, admin, visibleMenus, permitted, setIdentity } from './access'
+import {
+  menus,
+  isSystem,
+  avatar,
+  identity,
+  profiles,
+  visibleMenus,
+  permitted,
+  setIdentity,
+} from './access'
 import { ElephantCompanion, Toast, AppProvider, Logo, Modal, Input, Popover } from '@kit/ui'
 import { brand } from '@kit/design'
 import { listStates, type ListState } from '@kit/pro'
@@ -62,6 +72,11 @@ watchEffect(() => {
 const query = matchMedia('(prefers-color-scheme: dark)')
 const systemDark = ref(query.matches),
   dark = computed(() => (prefs.mode === 'system' ? systemDark.value : prefs.mode === 'dark'))
+function openProfile() {
+  choosing.value = false
+  mobile.value = false
+  router.push('/profile')
+}
 const choosing = ref(false),
   settings = ref(false),
   quick = ref(false),
@@ -72,19 +87,26 @@ const setSystem = () => (systemDark.value = query.matches)
 const route = useRoute(),
   router = useRouter()
 const profile = computed(() => identity.value ?? profiles[0])
+const systemIcons: Record<string, typeof ShieldCheck> = {
+  access: ShieldCheck,
+  logs: ScrollText,
+  settings: SlidersHorizontal,
+}
 const links = computed(() => [
   { key: 'overview', title: t('工作台'), icon: LayoutDashboard },
   ...visibleMenus.value.map((p) => ({
     key: p.key,
-    title: demoFor(p.key)?.title === p.title ? t(p.title) : p.title,
-    icon: demoFor(p.key)?.icon ?? Table2,
+    title: p.title,
+    icon: Table2,
   })),
-  ...(admin.value ? [{ key: 'access', title: t('菜单与权限'), icon: ShieldCheck }] : []),
+  ...(connected ? [{ key: 'profile', title: t('个人中心'), icon: UserRound }] : []),
+  ...menus.value
+    .filter((item) => isSystem(item.key))
+    .filter((item) => permitted('/' + item.key))
+    .map((item) => ({ key: item.key, icon: systemIcons[item.key], title: t(item.title) })),
 ])
-const isList = computed(() =>
-  visibleMenus.value.some((p) => !demoFor(p.key) && '/' + p.key === route.path),
-)
-const tableView = computed(() => isList.value || route.path === '/demo-data')
+const isList = computed(() => visibleMenus.value.some((p) => '/' + p.key === route.path))
+const tableView = computed(() => isList.value || ['/logs', '/settings'].includes(route.path))
 const dock = ref<HTMLElement>()
 const current = computed(
   () => links.value.find((n) => route.path === '/' + n.key) ?? links.value[0],
@@ -96,22 +118,16 @@ const groups = computed(() =>
       title: t('应用页面'),
       icon: FolderOpen,
       items: links.value.filter(
-        (n) => n.key !== 'overview' && n.key !== 'access' && !demoFor(n.key),
+        (n) => !['overview', 'profile'].includes(n.key) && !isSystem(n.key),
       ),
-    },
-    {
-      key: 'examples',
-      title: t('组件演示'),
-      icon: Blocks,
-      items: links.value.filter((n) => demoFor(n.key)),
     },
     {
       key: 'system',
       title: t('系统管理'),
       icon: Settings2,
-      items: links.value.filter((n) => n.key === 'access'),
+      items: links.value.filter((n) => isSystem(n.key)),
     },
-  ].filter((g) => g.items.length || g.key === 'system'),
+  ].filter((g) => g.items.length),
 )
 const folded = ref<Record<string, boolean>>({})
 watch(
@@ -143,26 +159,9 @@ const filtered = computed(() => {
   const q = term.value.trim().toLowerCase()
   const items = links.value.map((n) => ({ ...n, to: '/' + n.key, caption: '/' + n.key }))
   if (!q) return items
-  return items.flatMap((item) => {
-    const group = demoFor(item.key)
-    const examples = Object.entries(group?.examples ?? {})
-      .filter(
-        ([id, label]) =>
-          id.includes(q) ||
-          label.toLowerCase().includes(q) ||
-          (item.to + '?example=' + id).toLowerCase().includes(q),
-      )
-      .map(([id, label]) => ({
-        ...item,
-        key: item.key + '/' + id,
-        title: label,
-        caption: item.title,
-        to: item.to + '?example=' + id,
-      }))
-    return item.title.toLowerCase().includes(q) || item.to.toLowerCase().includes(q)
-      ? [item, ...examples]
-      : examples
-  })
+  return items.filter(
+    (item) => item.title.toLowerCase().includes(q) || item.to.toLowerCase().includes(q),
+  )
 })
 watch(
   () => route.path,
@@ -180,8 +179,11 @@ watch(
         ?.querySelector('.chosen')
         ?.scrollIntoView({ inline: 'nearest', block: 'nearest' }),
     )
-    if (previous && previous !== '/') mobile.value = false
-    quick.value = false
+    // Keep a search opened while the initial lazy route was loading.
+    if (previous && previous !== '/') {
+      mobile.value = false
+      quick.value = false
+    }
   },
   { immediate: true },
 )
@@ -190,7 +192,18 @@ watch(links, (items) => {
   tabs.value = tabs.value.filter((k) => keys.includes(k))
   for (const k of sessions.keys()) if (!keys.includes(k)) sessions.delete(k)
 })
-function signOut() {
+async function signOut() {
+  if (connected) {
+    try {
+      await api('auth/logout', 'POST')
+    } catch {
+      if (identity.value) Toast.error('退出失败，请检查服务连接')
+      return
+    }
+  }
+  expire()
+}
+function expire() {
   sessions.clear()
   tabs.value = ['overview']
   mobile.value = false
@@ -239,7 +252,40 @@ function key(e: KeyboardEvent) {
 function syncFull() {
   fullscreen.value = !!document.fullscreenElement
 }
+let timer = 0
+let pending = false
+const delivered = new Set<string>()
+async function poll() {
+  if (!hasModule('notification') || !identity.value || document.hidden || pending) return
+  const account = identity.value
+  pending = true
+  try {
+    const { items } = await api<{ items: { seen: number; id: string; message: string }[] }>(
+      'notifications',
+    )
+    if (account !== identity.value) return
+    const item = items.find((i) => !i.seen && !delivered.has(i.id))
+    if (item) {
+      delivered.add(item.id)
+      if (!assistant.value?.notify(item.message)) Toast.info(item.message)
+    }
+  } catch {
+    /* keep the next scheduled attempt */
+  } finally {
+    pending = false
+  }
+}
+watch(identity, () => {
+  delivered.clear()
+  void poll()
+})
 onMounted(() => {
+  window.addEventListener('kivo-expired', expire)
+  if (hasModule('notification')) {
+    void poll()
+    timer = window.setInterval(poll, 30000)
+  }
+
   window.addEventListener('online', connectionChanged)
   window.addEventListener('offline', connectionChanged)
   query.addEventListener('change', setSystem)
@@ -247,6 +293,8 @@ onMounted(() => {
   document.addEventListener('fullscreenchange', syncFull)
 })
 onUnmounted(() => {
+  window.removeEventListener('kivo-expired', expire)
+  window.clearInterval(timer)
   window.removeEventListener('online', connectionChanged)
   window.removeEventListener('offline', connectionChanged)
   query.removeEventListener('change', setSystem)
@@ -306,14 +354,6 @@ const docs =
                 @click="mobile = false"
                 ><component :is="n.icon" /><span>{{ n.title }}</span></RouterLink
               >
-              <template v-if="g.key === 'system'">
-                <button @click="showSettings" :title="t('偏好设置')">
-                  <SlidersHorizontal /><span>{{ t('偏好设置') }}</span>
-                </button>
-                <a v-if="docs" :href="docs" target="_blank" :title="t('开发文档')" rel="noopener"
-                  ><BookOpen /><span>{{ t('开发文档') }}</span></a
-                >
-              </template>
             </div>
           </div>
         </nav>
@@ -326,17 +366,23 @@ const docs =
             placement="topLeft"
           >
             <template #content>
+              <button v-if="connected" class="role-option" @click="openProfile">
+                <UserRound :size="15" />{{ t('个人中心') }}
+              </button>
               <button class="role-option logout" @click="signOut">
                 <LogOut :size="15" />{{ t('退出登录') }}
               </button>
             </template>
             <button class="identity" title="账户信息">
-              <i>{{ profile.name[0] }}</i><span
+              <i
+                ><img v-if="avatar" :src="avatar" alt="" @error="avatar = ''" /><template v-else>{{
+                  profile.name[0]
+                }}</template></i
+              ><span
                 >{{ profile.name }}<small>{{ profile.role }}</small></span
               >
             </button>
           </Popover>
-          <button title="系统偏好" class="square" @click="settings = true"><Settings2 /></button>
         </div>
       </aside>
       <div class="content">
@@ -351,13 +397,11 @@ const docs =
             </button>
             <button class="square burger" title="打开菜单" @click="mobile = true"><Menu /></button>
             <span class="crumb">{{
-              current.key === 'overview'
-                ? '首页'
-                : current.key === 'access'
+              ['overview', 'profile'].includes(current.key)
+                ? t('首页')
+                : isSystem(current.key)
                   ? t('系统管理')
-                  : demoFor(current.key)
-                    ? t('组件演示')
-                    : t('应用页面')
+                  : t('应用页面')
             }}</span><ChevronRight class="crumb" :size="14" /><span>{{ current.title }}</span>
           </div>
           <div class="flex items-center gap-2">
@@ -406,12 +450,14 @@ const docs =
                   ? { onSettings: showSettings, onSearch: showQuick, docs }
                   : current.key === 'access'
                     ? { onSaved: saved }
-                    : !isList
-                      ? {}
-                      : {
-                          compact: prefs.compact,
-                          onDensity: () => (prefs.compact = !prefs.compact),
-                        }
+                    : current.key === 'profile'
+                      ? { onChanged: expire }
+                      : !isList
+                        ? {}
+                        : {
+                            compact: prefs.compact,
+                            onDensity: () => (prefs.compact = !prefs.compact),
+                          }
               "
           /></RouterView>
         </main>

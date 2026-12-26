@@ -18,19 +18,24 @@ choices(
     desktop: '桌面应用',
     mobile: '移动应用',
     mock: 'Mock 服务',
+    server: '服务端',
     docs: '文档',
   },
   ['admin', 'docs'],
 )
 const plugins = {
-  examples: '组件演示',
-  editor: '富文本',
-  upload: '上传',
-  excel: 'Excel',
   exportCsv: 'CSV 导出',
   assistant: 'Kiki 助手',
 }
 choices('#plugins', plugins, Object.keys(plugins))
+const services = {
+  database: '数据库',
+  auth: '身份认证',
+  permission: '菜单权限',
+  upload: '文件上传',
+  notification: '通知中心',
+}
+choices('#services', services, Object.keys(services))
 const values = (s) => [...document.querySelectorAll(s)].map((x) => x.value)
 let busy = false
 function update() {
@@ -39,9 +44,19 @@ function update() {
     el.disabled =
       el.value === 'assistant'
         ? !apps.includes('admin') && !apps.includes('desktop')
-        : !apps.includes('admin') ||
-          (['editor', 'upload', 'excel'].includes(el.value) && !$('#plugins input').checked)
+        : !apps.includes('admin')
   }
+  $('#services').hidden = !apps.includes('server')
+  $('#services').style.display = apps.includes('server') ? 'grid' : 'none'
+  const selects = values('#services input:checked')
+  for (const input of document.querySelectorAll('#services input')) {
+    input.disabled =
+      input.value === 'database'
+        ? selects.some((x) => x !== 'database')
+        : input.value === 'auth' && selects.some((x) => !['database', 'auth'].includes(x))
+    if (input.disabled) input.checked = true
+  }
+  $('#database').disabled = !$('#services input').checked
   $('#hex').textContent = $('#primary').value
   $('pre').textContent = apps.length
     ? 'cd ' +
@@ -83,6 +98,8 @@ $('form').onsubmit = (e) => {
     name: $('#name').value.trim(),
     primary: $('#primary').value,
     apps: values('#apps :checked'),
+    modules: values('#services input:checked'),
+    database: $('#database').value,
     disable: values('#plugins input:not(:checked)'),
   })
 }

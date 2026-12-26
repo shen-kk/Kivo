@@ -6,27 +6,12 @@ test.beforeEach(async ({ page }, info) => {
       sessionStorage.setItem('kit.demo.identity', 'admin')
   })
 })
-test('生产包直接进入列表，工作台和编辑器按需加载', async ({ page }) => {
-  const failures: string[] = [],
-    urls: string[] = []
-  page.on('pageerror', (e) => failures.push(e.message))
-  page.on('request', (req) => urls.push(req.url()))
-  await page.goto('/demo-data')
-  await expect(page.getByText('共 13 条记录')).toBeVisible()
-  expect(
-    urls.some((path) =>
-      /\/(Overview|Settings|ListEditor|scene|three-core|three-webgl)-/.test(path),
-    ),
-  ).toBe(false)
-  await page.getByText('新增商品', { exact: true }).click()
-  await expect(page.getByPlaceholder('请输入商品名称')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByTitle('工作台').click()
-  await expect(page.locator('main svg path').first()).toBeAttached()
-  await page.getByTitle('配置外观').click()
-  await expect(page.getByText('界面圆角')).toBeVisible()
-  expect(failures).toEqual([])
+test('精简后台不注册组件示例，历史地址返回工作台', async ({ page }) => {
+  for (const key of ['basic', 'media', 'form', 'data']) {
+    await page.goto('/demo-' + key)
+    await expect(page).toHaveURL(/\/overview$/)
+    await expect(page.locator('aside nav')).not.toContainText('组件演示')
+  }
 })
 test('工作台直达时不预载表格引擎', async ({ page }) => {
   const urls: string[] = []
@@ -390,7 +375,7 @@ test('头像裁剪、联动字段、排序与团队选择', async ({ page }) => 
   await expect(page.locator('output')).toContainText('330106')
 })
 
-test('通用工作台默认无业务入口，系统分组可折叠，组件可按需隐藏', async ({ page }) => {
+test('通用工作台默认无业务入口，系统分组可折叠，权限矩阵空状态', async ({ page }) => {
   await page.goto('/')
 
   await expect(page).toHaveURL(/\/overview$/)
@@ -405,9 +390,7 @@ test('通用工作台默认无业务入口，系统分组可折叠，组件可�
   await toggle.click()
   await nav.getByTitle('菜单与权限').click()
   await expect(page.locator('main')).not.toContainText(/用户管理|订单管理/)
-  await page.getByRole('switch', { name: '显示编辑与上传' }).click()
-  await page.getByText('保存更改').click()
-  await expect(nav.getByTitle('编辑与上传')).toHaveCount(0)
+  await expect(page.getByText('仅系统管理员')).toBeVisible()
   await page.goto('/demo-media')
   await expect(page).toHaveURL(/\/overview$/)
   await page.setViewportSize({ width: 390, height: 844 })
@@ -416,14 +399,13 @@ test('通用工作台默认无业务入口，系统分组可折叠，组件可�
     .toBeLessThanOrEqual(1)
 })
 
-test('后台组件演示支持切换和重置，主题预览不会覆盖外观偏好', async ({ page }) => {
-  await page.goto('/demo-basic')
-  await page.getByPlaceholder('请输入姓名').fill('初始值')
-  await page.getByRole('button', { name: '重置示例' }).click()
-  await expect(page.getByPlaceholder('请输入姓名')).toHaveValue('')
-  await page.getByRole('button', { name: '主题预览' }).click()
-  await page.locator('.playground').getByRole('switch').click()
-  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
+test('切换语言和主题后刷新保留偏好', async ({ page }) => {
+  await page.goto('/overview')
+  await page.getByLabel('中文 / English').click()
+  await expect(page.getByText('Shortcuts')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Shortcuts')).toBeVisible()
+  await page.getByLabel('中文 / English').click()
   await page.getByTitle('配置外观').click()
   await page.locator('.prefs').getByRole('button', { name: '18', exact: true }).click()
   await page.reload()
@@ -436,28 +418,13 @@ test('后台组件演示支持切换和重置，主题预览不会覆盖外观�
   }
 })
 
-test('表格演示首屏容纳十行，密度偏好即时生效，窄屏不溢出', async ({ page }) => {
-  await page.goto('/demo-data')
-  const last = page.locator('.vxe-body--row').nth(9)
-  await expect(last).toBeInViewport({ ratio: 0.99 })
-  await page.getByTitle('切换表格密度').click()
-  await expect.poll(() => last.evaluate((row) => row.getBoundingClientRect().height)).toBe(48)
-  await page.setViewportSize({ width: 390, height: 844 })
-  await expect(page.locator('.sheet footer')).toBeInViewport()
-  await expect
-    .poll(() => page.locator('main').evaluate((main) => main.scrollWidth - main.clientWidth))
-    .toBe(0)
-})
-test('搜索直达第三层示例，侧栏不重复展开', async ({ page }) => {
+test('搜索只返回可用页面', async ({ page }) => {
   await page.goto('/overview')
   await page.keyboard.press('Control+k')
   await page.getByPlaceholder('输入页面名称或路径').fill('excel')
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.choices [aria-pressed=true]')).toHaveText('Excel 导入导出')
-  await expect(page.locator('aside nav')).not.toContainText('Excel')
-  await expect(page.locator('aside nav a.router-link-active')).toHaveText('表格与数据')
+  await expect(page.getByText('清空搜索')).toBeVisible()
 })
-test('小象可移动、暂停、拖放和隐藏，保存菜单触发气泡', async ({ page }) => {
+test('小象可移动、暂停、拖放和隐藏，网络恢复触发气泡', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/access')
   const pet = page.getByRole('button', { name: '小象助手' })
@@ -473,9 +440,8 @@ test('小象可移动、暂停、拖放和隐藏，保存菜单触发气泡', as
   await page.mouse.move(350, 450, { steps: 5 })
   await page.mouse.up()
   await expect.poll(async () => Math.round((await pet.boundingBox())!.x)).toBe(310)
-  await page.getByRole('switch', { name: '显示编辑与上传' }).click()
-  await page.getByText('保存更改').click()
-  await expect(page.locator('.companion [role=status]')).toContainText('菜单与角色权限已更新')
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(page.locator('.companion [role=status]')).toContainText('网络连接已恢复')
   await page.getByLabel('关闭消息').click()
   await pet.click()
   await page.getByText('隐藏小象').click()
@@ -504,7 +470,7 @@ test('换肤同步头像、图标和小象，页面动效关闭时内页仍会�
   await page.reload()
   await expect(page.locator('.brand img')).toHaveAttribute('src', /cd5c2f/)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.goto('/demo-data')
+  await page.goto('/access')
   const pet = page.locator('.pet .walk')
   await expect(pet).toBeVisible()
   const initial = (await pet.boundingBox())!.x
@@ -541,16 +507,16 @@ test('助手自主动作、跟随指针、保护密码和回看网络消息', as
     '网络连接已断开，请检查网络',
   ])
 })
-test('登录 History 旧书签登录后保留示例参数，刷新仍能访问', async ({ page }) => {
-  await page.goto('/#/demo-data?example=excel')
+test('登录 History 旧书签登录后保留查询参数，刷新仍能访问', async ({ page }) => {
+  await page.goto('/#/access?tab=roles')
   await expect(page.locator('#account')).toBeVisible()
   await page.locator('#account').fill('admin')
   await page.locator('#password').fill('123456')
   await page.locator('#password').press('Enter')
-  await expect(page).toHaveURL('/demo-data?example=excel')
+  await expect(page).toHaveURL('/access?tab=roles')
   await page.reload()
-  await expect(page).toHaveURL('/demo-data?example=excel')
-  await expect(page.locator('main')).toContainText('Excel 导入导出')
+  await expect(page).toHaveURL('/access?tab=roles')
+  await expect(page.locator('main')).toContainText('仅系统管理员')
 })
 test('桌面侧栏可折叠并恢复，切换设置和助手不丢失偏好', async ({ page }) => {
   await page.goto('http://127.0.0.1:4186')
@@ -575,8 +541,8 @@ test('桌面侧栏可折叠并恢复，切换设置和助手不丢失偏好', as
 test('公共弹窗默认偏上，边界拖回、重开复位和搜索位置稳定', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 850 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/demo-data')
-  const edit = page.getByText('编辑', { exact: true }).first()
+  await page.goto('/access')
+  const edit = page.getByRole('button', { name: '搜索页面' })
   await edit.click()
   const modal = page.locator('.kit-modal:visible')
   const header = modal.locator('.ant-modal-header')
@@ -584,7 +550,7 @@ test('公共弹窗默认偏上，边界拖回、重开复位和搜索位置稳�
   const box = async () => (await modal.boundingBox())!
   await expect(modal).toHaveCSS('transform', 'none')
   const start = await box()
-  expect(start.y + start.height / 2).toBeCloseTo(374, 0)
+  expect(start.y).toBeCloseTo(153, 0)
   const drag = async (dx: number, dy: number) => {
     const b = (await header.boundingBox())!
     await page.mouse.move(b.x + 25, b.y + 20)
@@ -592,7 +558,7 @@ test('公共弹窗默认偏上，边界拖回、重开复位和搜索位置稳�
     await page.mouse.move(b.x + 25 + dx, b.y + 20 + dy, { steps: 5 })
     await page.mouse.up()
   }
-  await drag(760, 510)
+  await drag(1200, 900)
   const edge = await box()
   expect(edge.x + edge.width).toBeCloseTo(1188, 0)
   expect(edge.y + edge.height).toBeCloseTo(838, 0)
@@ -611,8 +577,8 @@ test('公共弹窗默认偏上，边界拖回、重开复位和搜索位置稳�
   await expect(modal).toHaveCSS('transform', 'none')
   await expect.poll(async () => (await box()).y).toBeCloseTo(153, 0)
   const top = (await box()).y
-  await search.fill('/demo-data')
-  await expect(modal.locator('.highlight')).toContainText('表格与数据')
+  await search.fill('/access')
+  await expect(modal.locator('.highlight')).toContainText('菜单与权限')
   await search.fill('zzzzxxx')
   await expect(modal.getByText('清空搜索')).toBeVisible()
   expect((await box()).y).toBeCloseTo(top, 0)

@@ -23,7 +23,7 @@ test('脚手架裁剪平台与功能，保留规则与独立的应用标识', ()
       '--minimal',
     ])
     const config = read('project.config.json')
-    assert.equal(config.features.examples, false)
+    assert.deepEqual(config.server.modules, [])
     assert.equal(config.features.assistant, false)
     assert.equal(config.primary, '#be3541')
     assert.equal(read('apps/desktop/src-tauri/tauri.conf.json').identifier, 'dev.example.demo')
@@ -32,6 +32,26 @@ test('脚手架裁剪平台与功能，保留规则与独立的应用标识', ()
     assert.ok(existsSync(join(out, 'skills/create-page/SKILL.md')))
     assert.throws(() => createProject(join(tmp, 'bad'), 'app', ['admin'], { disable: ['unknown'] }))
     assert.ok(!existsSync(join(tmp, 'bad')))
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+test('独立服务端只复制已选模块，补装上传时补齐认证和数据库', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'kivo-modules-'))
+  try {
+    const out = join(tmp, 'service')
+    createProject(out, '服务', ['server'], { modules: [] })
+    const read = (f) => JSON.parse(readFileSync(join(out, f)))
+    assert(!existsSync(join(out, 'apps/server/src/auth.ts')))
+    assert(!read('apps/server/package.json').dependencies['drizzle-orm'])
+    execFileSync(process.execPath, ['scripts/kivo.mjs', 'add', 'upload', process.cwd()], {
+      cwd: out,
+    })
+    assert.deepEqual(read('project.config.json').server.modules, ['database', 'auth', 'upload'])
+    assert(existsSync(join(out, 'apps/server/src/upload.ts')))
+    assert(!existsSync(join(out, 'apps/server/src/permission.ts')))
+    assert(read('apps/server/package.json').dependencies['@fastify/multipart'])
+    assert(!existsSync(join(out, 'apps/admin')))
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }

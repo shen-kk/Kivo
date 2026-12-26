@@ -9,6 +9,17 @@
 <<< @/../../packages/pro/examples/useDemoUpload.ts
 :::
 
+## 大文件上传
+
+在系统设置的文件上传中选择单文件限额，最高 5 GiB。后台页面直接传入 `apps/admin/src/server.ts` 的 `serverUpload`，附件和富文本均会读取服务端上限。显式传入的 maxSize 可进一步降低上限。
+
+```vue
+<FileUpload v-model="files" :upload="serverUpload" />
+<RichEditor v-model="content" :upload="serverUpload" />
+```
+
+超过 8 MiB 自动分片。暂停后点继续，从已确认的分片接着传。网络异常时自动重试两次，仍失败可手动重试。续传仅限当前页面任务，取消或卸载组件会请求清理临时文件。其他 Web 项目可使用 `resumableUpload('/api/v1/files', { 'X-Kivo-Request': '1' })`。
+
 ## 上传接口
 
 先运行 `pnpm dev:mock`，勾选示例中的上传选项，再选择非敏感测试文件。默认未勾选时只生成页面内临时地址，不发送请求。项目中直接传入以下函数即可使用 HTTP 上传。

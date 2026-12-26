@@ -27,7 +27,7 @@ const props = withDefaults(
     placeholder?: string
     maxSize?: number
   }>(),
-  { placeholder: '开始输入，或拖入图片和视频…', maxSize: 20 * 1024 * 1024 },
+  { placeholder: '开始输入，或拖入图片和视频…' },
 )
 const emit = defineEmits<{
   busy: [value: boolean]

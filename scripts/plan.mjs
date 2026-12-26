@@ -1,4 +1,5 @@
-export const apps = ['admin', 'website', 'desktop', 'mobile', 'mock', 'docs']
+import { modules, resolveModules, packagesFor } from './modules.mjs'
+export const apps = ['admin', 'website', 'desktop', 'mobile', 'mock', 'docs', 'server']
 export function plan(directory, name, requested = apps, options, { read, save, copy }) {
   const selected = new Set(requested)
   if (!selected.size || [...selected].some((app) => !apps.includes(app)))
@@ -11,7 +12,16 @@ export function plan(directory, name, requested = apps, options, { read, save, c
     !/^#[0-9a-f]{6}$/i.test(brand.primary)
   )
     throw Error('检查应用名与主色')
-  if (options.minimal) brand.features.examples = false
+  const enabled = selected.has('server')
+    ? resolveModules(options.modules ?? (options.minimal ? [] : modules))
+    : []
+  const driver = options.database ?? 'sqlite'
+  if (!['sqlite', 'postgres'].includes(driver)) throw Error('数据库仅支持 sqlite 或 postgres')
+  brand.server = {
+    modules: enabled,
+    driver,
+    connected: selected.has('admin') && enabled.includes('auth'),
+  }
   for (const key of options.disable || []) {
     if (key === 'exportCsv') brand.plugins.exportCsv = false
     else if (Object.hasOwn(brand.features, key)) brand.features[key] = false
@@ -44,6 +54,12 @@ export function plan(directory, name, requested = apps, options, { read, save, c
     const target = key.split(':')[1]?.replace('-web', '')
     if (apps.includes(target) && !selected.has(target)) delete scripts[key]
   }
+  if (!selected.has('server')) delete scripts.kivo
+  if (!selected.has('server')) scripts.typecheck = 'vue-tsc --noEmit'
+  if (!brand.server.connected) {
+    delete scripts['dev:stack']
+    if (selected.has('admin')) scripts['dev:admin'] = 'pnpm --filter @kit/admin dev'
+  }
   if (!selected.has('admin')) delete scripts['generate:page']
   if (!selected.has('desktop') && !selected.has('mobile')) delete scripts['micro:sync']
   const first = apps.find((k) => selected.has(k) && k !== 'mobile')
@@ -51,11 +67,14 @@ export function plan(directory, name, requested = apps, options, { read, save, c
   scripts.dev = first
     ? 'pnpm dev:' + first + (first === 'desktop' ? '-web' : '')
     : 'node scripts/check.mjs'
+  if (brand.server.connected) scripts.dev = 'pnpm dev:stack'
+  else if (selected.has('server') && first !== 'server') scripts.dev = 'pnpm dev:all'
   delete pkg.devDependencies['@playwright/test']
   scripts.check = 'pnpm typecheck && node scripts/check.mjs'
   const write = (file, value) => save(file, JSON.stringify(value, null, 2) + '\n')
   for (const file of [
-    ...folders,
+    ...[...folders].filter((f) => f !== 'apps/server'),
+    'scripts/modules.mjs',
     '.gitignore',
     'pnpm-workspace.yaml',
     'tsconfig.json',
@@ -74,7 +93,32 @@ export function plan(directory, name, requested = apps, options, { read, save, c
     'scripts/types.d.ts',
     ...(selected.has('admin') ? ['scripts/generate.mjs', 'scripts/views.mjs'] : []),
   ]) {
-    copy(file)
+    if (file === 'packages/pro' && !selected.has('docs')) {
+      copy('packages/pro/package.json')
+      copy('packages/pro/src')
+    } else copy(file)
+  }
+  if (selected.has('server')) {
+    const manifest = read('apps/server/package.json')
+    for (const dep of packagesFor(modules))
+      if (!packagesFor(enabled).includes(dep)) delete manifest.dependencies[dep]
+    copy('scripts/kivo.mjs')
+    for (const f of [
+      'tsconfig.json',
+      'Dockerfile',
+      'Dockerfile.dockerignore',
+      'compose.yaml',
+      'logs.mjs',
+      'README.md',
+      'test.mjs',
+      'src/main.ts',
+      'src/core.ts',
+      'src/server.ts',
+      'src/journal.ts',
+      ...enabled.map((id) => 'src/' + id + '.ts'),
+    ])
+      copy('apps/server/' + f)
+    write('apps/server/package.json', manifest)
   }
   write('package.json', pkg)
   write('project.config.json', brand)
@@ -104,6 +148,7 @@ export function plan(directory, name, requested = apps, options, { read, save, c
         .join('\n') +
       '\n\n' +
       (selected.has('mobile') ? '移动端用 HBuilderX 5.31+ 打开 apps/mobile。\n' : '') +
+      (selected.has('server') ? '服务端启动、初始化和模块安装见 apps/server/README.md。\n' : '') +
       '发布前配置应用标识与服务地址。更换品牌请修改 project.config.json 并执行 pnpm brand:sync。\n',
   )
 }

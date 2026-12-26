@@ -16,7 +16,13 @@ export { default as FileUpload } from './FileUpload.vue'
 export { default as FilePreview } from './FilePreview.vue'
 export { default as CopyButton } from './CopyButton.vue'
 export { default as AsyncConfirm } from './AsyncConfirm.vue'
-export { httpUpload, mediaTypes, type UploadHandler, type UploadedFile } from './upload'
+export {
+  resumableUpload,
+  httpUpload,
+  mediaTypes,
+  type UploadHandler,
+  type UploadedFile,
+} from './upload'
 import { defineAsyncComponent } from 'vue'
 export const RichEditor = defineAsyncComponent(() => import('./RichEditor.vue'))
 export { default as TreeSelect } from 'ant-design-vue/es/tree-select'

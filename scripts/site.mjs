@@ -20,29 +20,31 @@ function build(name, ...extra) {
     shell: process.platform === 'win32',
   })
 }
-build('admin', 'vite', 'build', '--base', base + 'admin/')
+build(
+  'admin',
+  'vite',
+  'build',
+  '--base',
+  base + 'admin/',
+  '--outDir',
+  '../../release/admin-preview',
+  '--emptyOutDir',
+)
 build('website', 'astro', 'build')
 build('docs', 'vitepress', 'build')
 const dir = 'release/site'
 rmSync(dir, { recursive: true, force: true })
 const copy = (a, b) => cpSync(a, dir + '/' + b, { recursive: true })
 copy('apps/website/dist', '')
-copy('apps/admin/dist', 'admin')
+copy('release/admin-preview', 'admin')
 copy('apps/docs/.vitepress/dist', 'docs')
 copy('scripts/site', 'create')
+copy('scripts/modules.mjs', 'create/modules.mjs')
 copy('scripts/plan.mjs', 'create/plan.mjs')
 copy('node_modules/fflate/esm/browser.js', 'create/zip.js')
 copy('node_modules/fflate/LICENSE', 'create/LICENSE-fflate.txt')
 copy('release/toolkit', 'create')
-for (const route of [
-  'login',
-  'overview',
-  'access',
-  'demo-basic',
-  'demo-form',
-  'demo-media',
-  'demo-data',
-]) {
+for (const route of ['login', 'overview', 'access']) {
   mkdirSync(dir + '/admin/' + route, { recursive: true })
   copyFileSync(dir + '/admin/index.html', dir + '/admin/' + route + '/index.html')
 }

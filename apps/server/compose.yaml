@@ -1,0 +1,18 @@
+services:
+  server:
+    build:
+      context: ../..
+      dockerfile: apps/server/Dockerfile
+    environment:
+      KIVO_ADMIN_PASSWORD: ${KIVO_ADMIN_PASSWORD:?Set KIVO_ADMIN_PASSWORD}
+      DATABASE_DRIVER: ${DATABASE_DRIVER:-sqlite}
+      KIVO_SQLITE_PATH: ${KIVO_SQLITE_PATH:-}
+      KIVO_UPLOAD_ROOT: ${KIVO_UPLOAD_ROOT:-}
+      DATABASE_URL: ${DATABASE_URL:-}
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - server-data:/data
+    restart: unless-stopped
+volumes:
+  server-data:

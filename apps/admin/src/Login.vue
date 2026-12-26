@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { api, connected } from './server'
+import { syncIdentity } from './access'
 import { t, english, switchLanguage } from './locale'
 import { computed, onUnmounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -60,20 +62,39 @@ function blur() {
   focused.value = false
   clearPeek()
 }
-function login() {
-  const user = profiles.find((p) => p.id === account.value.trim())
-  if (!user || password.value !== '123456') {
-    clearPeek()
-    error.value =
-      !account.value.trim() || !password.value
-        ? t('请输入账号和密码')
-        : t('账号或密码错误，请重新输入')
-    startled.value = true
-    clearTimeout(errorTimer)
-    errorTimer = window.setTimeout(() => (startled.value = false), 900)
-    return
+const loading = ref(false)
+async function login() {
+  if (loading.value) return
+  if (connected) {
+    loading.value = true
+    try {
+      await api('auth/login', 'POST', {
+        client: 'admin',
+        account: account.value.trim(),
+        password: password.value,
+      })
+      await syncIdentity()
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : '登录失败'
+      return
+    } finally {
+      loading.value = false
+    }
+  } else {
+    const user = profiles.find((p) => p.id === account.value.trim())
+    if (!user || password.value !== '123456') {
+      clearPeek()
+      error.value =
+        !account.value.trim() || !password.value
+          ? t('请输入账号和密码')
+          : t('账号或密码错误，请重新输入')
+      startled.value = true
+      clearTimeout(errorTimer)
+      errorTimer = window.setTimeout(() => (startled.value = false), 900)
+      return
+    }
+    setIdentity(user)
   }
-  setIdentity(user)
   const target = route.query.redirect
   router.replace(
     typeof target === 'string' &&
@@ -144,7 +165,7 @@ onUnmounted(() => {
           </template>
         </Input>
         <small id="password-tip" :class="{ error }" aria-live="polite">{{ error }}</small>
-        <Button html-type="submit" type="primary" block
+        <Button :loading="loading" html-type="submit" type="primary" block
           >{{ t('登录') }}<ArrowRight :size="17"
         /></Button>
       </form>

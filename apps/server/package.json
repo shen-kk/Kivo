@@ -1,0 +1,35 @@
+{
+  "name": "@kit/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "pnpm build && node --env-file-if-exists=.env dist/main.js",
+    "start": "node dist/main.js",
+    "test": "pnpm build && node --test test.mjs",
+    "dev:connected": "pnpm dev",
+    "logs": "node --env-file-if-exists=.env logs.mjs"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/multipart": "^9.4.0",
+    "@fastify/rate-limit": "^10",
+    "@nestjs/common": "^11",
+    "@nestjs/core": "^11",
+    "@nestjs/platform-fastify": "^11",
+    "@nestjs/swagger": "^11.4.8",
+    "@scalar/api-reference": "^1.40",
+    "drizzle-orm": "^0.45",
+    "fastify": "^5.12.10",
+    "file-type": "^21",
+    "postgres": "^3.4",
+    "reflect-metadata": "^0.2",
+    "rxjs": "^7",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "^5.9"
+  }
+}

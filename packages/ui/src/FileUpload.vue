@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { ref, nextTick, onBeforeUnmount, computed, shallowReactive } from 'vue'
+import { watch, ref, nextTick, onBeforeUnmount, computed, shallowReactive } from 'vue'
 import { CloudUpload, FileText, Film, X, RotateCw } from '@lucide/vue'
 import FilePreview from './FilePreview.vue'
-import { accepts, safeUrl, fileSize, type UploadHandler, type UploadedFile } from './upload'
+import {
+  accepts,
+  safeUrl,
+  fileSize,
+  type Transfer,
+  type UploadHandler,
+  type UploadedFile,
+} from './upload'
 const files = defineModel<UploadedFile[]>({ default: () => [] })
 const props = withDefaults(
   defineProps<{
@@ -13,7 +20,7 @@ const props = withDefaults(
     disabled?: boolean
     compact?: boolean
   }>(),
-  { accept: '', maxSize: 20 * 1024 * 1024, maxCount: 5 },
+  { accept: '', maxCount: 5 },
 )
 const emit = defineEmits<{
   success: [file: UploadedFile]
@@ -21,7 +28,37 @@ const emit = defineEmits<{
   error: [message: string]
   busy: [value: boolean]
 }>()
-type Job = { file: File; id: number; percent: number; error: string; ctrl?: AbortController }
+const serverLimit = ref<number>()
+const chunkSize = ref(Infinity)
+watch(
+  () => props.upload,
+  async (handler) => {
+    serverLimit.value = undefined
+    chunkSize.value = Infinity
+    if (!handler?.limits) return
+    const limits = await handler.limits().catch(() => null)
+    if (limits && handler === props.upload) {
+      serverLimit.value = limits.maxSize
+      chunkSize.value = limits.chunkSize
+    }
+  },
+  { immediate: true },
+)
+const maxSize = computed(() =>
+  Math.min(
+    props.maxSize ?? Infinity,
+    serverLimit.value ?? (props.upload.limits ? 5120 * 1048576 : (props.maxSize ?? 20 * 1048576)),
+  ),
+)
+type Job = {
+  transfer: Transfer
+  paused?: boolean
+  file: File
+  id: number
+  percent: number
+  error: string
+  ctrl?: AbortController
+}
 const jobs = shallowReactive<Job[]>([])
 let sequence = 0
 const input = ref<HTMLInputElement>(),
@@ -57,18 +94,27 @@ function update() {
 function cancel(job: Job) {
   warning.value = ''
   job.ctrl?.abort()
+  props.upload.cancel?.(job.transfer)
   const i = jobs.indexOf(job)
   if (i !== -1) jobs.splice(i, 1)
   update()
 }
+function pause(job: Job) {
+  job.paused = true
+  job.ctrl?.abort()
+  job.ctrl = undefined
+  update()
+}
 async function run(job: Job) {
+  job.paused = false
   const ctrl = new AbortController()
   job.ctrl = ctrl
   job.error = ''
-  job.percent = 0
+  if (!job.transfer.offset) job.percent = 0
   update()
   try {
     const url = await props.upload(job.file, {
+      transfer: job.transfer,
       signal: ctrl.signal,
       progress: (n) => {
         if (!ctrl.signal.aborted) job.percent = Math.max(0, Math.min(99, Math.round(n)))
@@ -91,7 +137,7 @@ async function run(job: Job) {
     job.error = e instanceof Error ? e.message : '上传失败'
     emit('error', job.error)
   } finally {
-    job.ctrl = undefined
+    if (job.ctrl === ctrl) job.ctrl = undefined
     update()
   }
 }
@@ -107,11 +153,11 @@ function add(list: FileList | File[]) {
       report(file.name + ' 格式不支持')
       continue
     }
-    if (!file.size || file.size > props.maxSize) {
-      report(file.name + ' 为空或超过 ' + fileSize(props.maxSize))
+    if (!file.size || file.size > maxSize.value) {
+      report(file.name + ' 为空或超过 ' + fileSize(maxSize.value))
       continue
     }
-    const job = shallowReactive<Job>({ file, id: ++sequence, percent: 0, error: '' })
+    const job = shallowReactive<Job>({ transfer: {}, file, id: ++sequence, percent: 0, error: '' })
     jobs.push(job)
     void run(job)
   }
@@ -139,7 +185,12 @@ function remove(file: UploadedFile, i: number) {
   emit('remove', file)
 }
 defineExpose({ add, choose })
-onBeforeUnmount(() => jobs.forEach((j) => j.ctrl?.abort()))
+onBeforeUnmount(() =>
+  jobs.forEach((j) => {
+    j.ctrl?.abort()
+    props.upload.cancel?.(j.transfer)
+  }),
+)
 </script>
 <template>
   <div
@@ -186,6 +237,14 @@ onBeforeUnmount(() => jobs.forEach((j) => j.ctrl?.abort()))
       >
         <RotateCw :size="16" />重试</button
       ><span v-else>{{ job.percent }}%</span>
+      <button
+        v-if="!job.error && job.file.size > chunkSize"
+        type="button"
+        :disabled="disabled"
+        @click="job.paused ? run(job) : pause(job)"
+      >
+        {{ job.paused ? '继续' : '暂停' }}
+      </button>
       <button type="button" :aria-label="'取消 ' + job.file.name" @click="cancel(job)">
         <X :size="17" />
       </button>

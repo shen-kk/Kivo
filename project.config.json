@@ -10,16 +10,24 @@
     "desktop",
     "mobile",
     "mock",
-    "docs"
+    "docs",
+    "server"
   ],
   "plugins": {
     "exportCsv": true
   },
   "features": {
-    "examples": true,
-    "assistant": true,
-    "editor": true,
-    "upload": true,
-    "excel": true
+    "assistant": true
+  },
+  "server": {
+    "modules": [
+      "database",
+      "auth",
+      "permission",
+      "upload",
+      "notification"
+    ],
+    "driver": "sqlite",
+    "connected": true
   }
 }

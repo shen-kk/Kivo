@@ -112,6 +112,12 @@ nav a.router-link-active:focus-visible {
   font-weight: 400;
   font-size: 12px;
 }
+.profile i img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
 .profile i {
   font-style: normal;
   background: linear-gradient(
@@ -310,7 +316,9 @@ main {
   flex: 1;
 }
 .role-option {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   text-align: left;
   padding: 8px;
@@ -707,7 +715,7 @@ main:has(> .showcase, > .access) {
     margin-top: 8px;
   }
 }
-/* Keep one modest indent for pages. Deeper examples use the horizontal selector. */
+/* Keep one modest indent for pages. */
 @media (max-width: 800px) {
   aside nav {
     --page-indent: 16px;

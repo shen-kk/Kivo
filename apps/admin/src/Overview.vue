@@ -1,17 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { t, english } from './locale'
-import {
-  CalendarDays,
-  ShieldCheck,
-  SlidersHorizontal,
-  Search,
-  BookOpen,
-  ArrowUpRight,
-  Table2,
-} from '@lucide/vue'
-import { demoFor } from './catalog'
-import { admin, identity, visibleMenus } from './access'
+import { CalendarDays, ShieldCheck, Search, BookOpen, ArrowUpRight, Table2 } from '@lucide/vue'
+import { menus, permitted, identity, visibleMenus } from './access'
 import { usePreferences } from './preferences'
 import { palette } from '@kit/design'
 import { Check, Monitor, Moon, Sun } from '@lucide/vue'
@@ -44,22 +35,14 @@ const date = computed(() =>
     </section>
     <h2>{{ t('快捷入口') }}</h2>
     <div class="actions">
-      <RouterLink v-if="admin" to="/access"
+      <RouterLink v-if="permitted('/access')" to="/access"
         ><ShieldCheck />
         <div>
-          {{ t('菜单与权限') }}
+          {{ t(menus.find((m) => m.key === 'access')?.title ?? '菜单与权限') }}
           <p>{{ t('配置导航和角色授权') }}</p>
         </div>
         <ArrowUpRight
       /></RouterLink>
-      <button @click="$emit('settings')">
-        <SlidersHorizontal />
-        <div>
-          {{ t('偏好设置') }}
-          <p>{{ t('主题、布局与显示方式') }}</p>
-        </div>
-        <ArrowUpRight />
-      </button>
       <button @click="$emit('search')">
         <Search />
         <div>
@@ -78,15 +61,12 @@ const date = computed(() =>
       /></a>
     </div>
     <template v-if="visibleMenus.length">
-      <h2>{{ visibleMenus.every((item) => demoFor(item.key)) ? t('组件演示') : t('应用页面') }}</h2>
+      <h2>{{ t('应用页面') }}</h2>
       <div class="actions">
         <RouterLink v-for="item in visibleMenus" :key="item.key" :to="'/' + item.key"
-          ><component :is="demoFor(item.key)?.icon ?? Table2" />
+          ><Table2 />
           <div>
             {{ t(item.title) }}
-            <p v-if="demoFor(item.key)">
-              {{ Object.values(demoFor(item.key)!.examples).slice(0, 2).join('、') }}
-            </p>
           </div>
           <ArrowUpRight
         /></RouterLink>
