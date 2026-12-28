@@ -5,4 +5,9 @@ edition = "2021"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 [dependencies]
-tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+reqwest = { version = "0.13", default-features = false, features = ["cookies", "native-tls"] }
+dom_query = "0.30"
+base64 = "0.23"
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "unstable"] }
+open = "5.4"

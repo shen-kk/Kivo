@@ -27,7 +27,7 @@ export type Context = {
     host?: string
     query: (
       parts: TemplateStringsArray,
-      ...params: (string | number)[]
+      ...params: (string | number | null)[]
     ) => Promise<Record<string, string>[]>
     close: () => Promise<void>
   }

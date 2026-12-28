@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { Button, Input, Toast, ImageCrop } from '@kit/ui'
+import { Button, Input, Toast, ImageCrop, Switch } from '@kit/ui'
 import {
   Camera,
   KeyRound,
@@ -11,8 +11,14 @@ import {
   Eye,
   EyeOff,
   LockKeyhole,
+  RefreshCw,
+  SlidersHorizontal,
+  ChevronRight,
+  Info,
+  BadgeCheck,
 } from '@lucide/vue'
 import { avatar, identity } from './access'
+import { usePreferences } from './preferences'
 import { api } from './server'
 import { t, english } from './locale'
 const portrait = ref<HTMLButtonElement>()
@@ -98,7 +104,9 @@ function clear() {
   shown.fill(false)
   error.value = ''
 }
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{ changed: []; settings: [] }>()
+const prefs = usePreferences()
+const options = { tabs: '显示标签栏', animation: '页面动效', watermark: '页面水印' }
 const fields = ['当前密码', '新密码', '确认新密码']
 const values = reactive(['', '', ''])
 const loading = ref(false),
@@ -140,7 +148,12 @@ async function save() {
       </button>
       <div>
         <h1>{{ identity?.name }}</h1>
-        <span>{{ t(identity?.role ?? '') }}</span>
+        <span><BadgeCheck :size="16" />{{ t(identity?.role ?? '') }}</span>
+      </div>
+      <div class="security-art" aria-hidden="true">
+        <ShieldCheck :size="108" :stroke-width="1.2" />
+        <LockKeyhole :size="36" />
+        <KeyRound :size="44" />
       </div>
     </div>
     <div class="columns">
@@ -173,7 +186,7 @@ async function save() {
       </section>
       <form v-show="!editing" @submit.prevent="save" @input="error = ''">
         <input type="hidden" autocomplete="username" :value="identity?.name" />
-        <h2><KeyRound :size="16" />{{ t('修改密码') }}</h2>
+        <h2><KeyRound :size="19" />{{ t('修改密码') }}</h2>
         <label v-for="(field, i) in fields" :key="field"
           >{{ t(field) }}
           <Input
@@ -196,7 +209,7 @@ async function save() {
           ></Input>
         </label>
         <p role="alert" v-if="error">{{ error }}</p>
-        <small>{{ t('修改后，所有设备都需要重新登录。') }}</small>
+        <small class="notice"><Info :size="15" />{{ t('修改后，所有设备都需要重新登录。') }}</small>
         <footer>
           <Button :disabled="loading" @click="clear">{{ t('清空') }}</Button><Button
             type="primary"
@@ -207,66 +220,108 @@ async function save() {
           >
         </footer>
       </form>
-      <section class="devices">
-        <h2>
-          <ShieldCheck :size="18" />{{ t('登录会话') }}
-          <em v-if="sessions.length">{{ sessions.length }}</em>
-        </h2>
-        <p v-if="busy" role="status">{{ t('加载中') }}…</p>
-        <p v-else-if="failed" role="alert">
-          {{ t('会话加载失败') }} <Button type="link" @click="load">{{ t('重新加载') }}</Button>
-        </p>
-        <p v-else-if="!sessions.length">{{ t('暂无会话') }}</p>
-        <div class="session" v-for="row in sessions" :key="row.id">
-          <i
-            ><component
-              :is="
-                ['app', 'weixin'].includes(row.client)
-                  ? Smartphone
-                  : row.client === 'website'
-                    ? Globe
-                    : Monitor
-              "
-              :size="19"
-          /></i>
-          <div>
-            <strong>{{ t(clients[row.client] ?? row.client) }}</strong>
-            <small
-              >{{ t('到期') }} ·
-              {{
-                new Date(row.expires).toLocaleString(english ? 'en-US' : 'zh-CN', {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                })
-              }}</small
+      <div class="details">
+        <section class="devices" :aria-busy="busy">
+          <h2>
+            <ShieldCheck :size="18" />{{ t('登录会话') }}
+            <em v-if="!failed && sessions.length">{{ sessions.length }}</em>
+            <button
+              class="refresh"
+              :disabled="busy || !!revoking"
+              :aria-label="t('刷新会话')"
+              :title="t('刷新会话')"
+              @click="load"
             >
+              <RefreshCw :size="16" />
+            </button>
+          </h2>
+          <p v-if="busy" role="status">{{ t('加载中') }}…</p>
+          <p v-else-if="failed" role="alert">
+            {{ t('会话加载失败') }} <Button type="link" @click="load">{{ t('重新加载') }}</Button>
+          </p>
+          <p v-else-if="!sessions.length">{{ t('暂无会话') }}</p>
+          <template v-else>
+            <div
+              class="session"
+              :class="{ current: row.id === current }"
+              v-for="row in sessions"
+              :key="row.id"
+            >
+              <i
+                ><component
+                  :is="
+                    ['app', 'weixin'].includes(row.client)
+                      ? Smartphone
+                      : row.client === 'website'
+                        ? Globe
+                        : Monitor
+                  "
+                  :size="19"
+              /></i>
+              <div>
+                <strong>{{ t(clients[row.client] ?? row.client) }}</strong>
+                <small
+                  >{{ t('到期') }} ·
+                  {{
+                    new Date(row.expires).toLocaleString(english ? 'en-US' : 'zh-CN', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })
+                  }}</small
+                >
+              </div>
+              <span v-if="row.id === current">{{ t('当前会话') }}</span>
+              <Button
+                v-else
+                type="link"
+                size="small"
+                :loading="revoking === row.id"
+                :disabled="!!revoking && revoking !== row.id"
+                @click="revoke(row.id)"
+                >{{ t('退出设备') }}</Button
+              >
+            </div>
+            <p>{{ t('如有不认识的设备，请退出该设备并修改密码。') }}</p>
+          </template>
+        </section>
+        <section class="preferences">
+          <h2>
+            <SlidersHorizontal :size="18" />{{ t('偏好设置') }}
+            <button @click="emit('settings')">
+              {{ t('更多设置') }}<ChevronRight :size="15" />
+            </button>
+          </h2>
+          <div v-for="(name, key) in options" :key="key" class="option">
+            {{ t(name) }}<Switch v-model:checked="prefs[key]" :aria-label="t(name)" />
           </div>
-          <span v-if="row.id === current">{{ t('当前会话') }}</span>
-          <Button
-            v-else
-            type="link"
-            size="small"
-            :loading="revoking === row.id"
-            :disabled="!!revoking && revoking !== row.id"
-            @click="revoke(row.id)"
-            >{{ t('退出设备') }}</Button
-          >
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   </section>
 </template>
 <style scoped>
 .personal {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  overflow: hidden;
-  min-height: 100%;
+  container-type: inline-size;
+  max-width: 1360px;
+  margin: clamp(0px, 2vw - 18px, 24px) auto;
   color: var(--ink);
 }
 .account,
+.columns > form,
+.avatar-editor,
+.details > section {
+  padding: clamp(18px, 2.4cqw, 32px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.account,
+.account span,
+.option,
 h2,
+h2 button,
 footer,
 .session {
   display: flex;
@@ -274,20 +329,83 @@ footer,
   gap: 12px;
 }
 .account {
-  padding: 22px 28px;
-  border-bottom: 1px solid var(--line);
-  background: linear-gradient(110deg, var(--accent-bg), var(--surface) 75%);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-inline: clamp(22px, 3cqw, 42px);
+  gap: 22px;
+  min-height: clamp(112px, 13cqw, 166px);
+  background: linear-gradient(
+    112deg,
+    var(--surface) 16%,
+    var(--accent-bg) 75%,
+    color-mix(in srgb, var(--primary) 19%, var(--surface))
+  );
+}
+.account span {
+  gap: 6px;
+}
+.account > div:first-of-type {
+  max-width: 48%;
+}
+.account span svg {
+  color: var(--primary);
+}
+.security-art {
+  position: absolute;
+  right: 13%;
+  z-index: -1;
+  width: 252px;
+  height: 206px;
+  display: grid;
+  place-items: center;
+  color: var(--primary);
+  transform: rotate(-12deg);
+}
+.security-art::before,
+.security-art::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  inset: 0 -35%;
+  z-index: -1;
+}
+.security-art::after {
+  inset: 26px 0;
+}
+.security-art svg {
+  position: absolute;
+  filter: drop-shadow(0 8px 10px color-mix(in srgb, var(--primary) 20%, transparent));
+}
+.security-art svg:first-child {
+  fill: var(--primary);
+  color: white;
+  transform: rotate(22deg);
+}
+.security-art svg:not(:first-child) {
+  padding: 8px;
+  background: var(--surface);
+  border-radius: 30%;
+}
+.security-art svg:nth-child(2) {
+  left: 0;
+  top: 48px;
+}
+.security-art svg:last-child {
+  right: 0;
+  bottom: 40px;
+  transform: rotate(28deg);
 }
 .editor-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   margin-bottom: 18px;
 }
 .editor-head h2 {
   margin: 0 auto 0 0;
-}
-.avatar-editor {
-  min-width: 0;
 }
 .editor-head :deep(button) {
   padding-inline: 7px;
@@ -331,14 +449,15 @@ i {
   );
   color: white;
   border-radius: 50%;
-  width: 56px;
-  height: 56px;
-  font-size: 24px;
+  width: clamp(56px, 6cqw, 80px);
+  aspect-ratio: 1;
+  font-size: clamp(24px, 2.6cqw, 34px);
   text-transform: uppercase;
   box-shadow: 0 0 0 4px var(--surface);
 }
 h1 {
-  font-size: 21px;
+  overflow-wrap: anywhere;
+  font-size: clamp(21px, 2.1cqw, 28px);
   font-weight: 650;
   margin: 0 0 3px;
 }
@@ -348,31 +467,43 @@ p {
   color: var(--muted);
   font-size: 13px;
 }
-.columns {
+.columns,
+.details {
   display: grid;
-  grid-template-columns: minmax(330px, 1fr) minmax(335px, 1fr);
-  padding: 26px 28px;
-  gap: clamp(28px, 4vw, 66px);
-  max-width: 1200px;
+  gap: clamp(12px, 1.6cqw, 22px);
+  min-width: 0;
+  align-content: start;
+}
+.columns {
+  grid-template-columns: 1.08fr 1fr;
+  margin-top: clamp(12px, 1.6cqw, 22px);
+  align-items: start;
+}
+.details {
+  align-self: stretch;
+  grid-template-rows: 1fr auto;
+}
+form h2 {
+  margin-bottom: 24px;
 }
 h2 {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   margin: 0 0 18px;
   gap: 8px;
 }
-h2 svg,
+h2 > svg,
 i,
 em {
   color: var(--primary);
 }
 label {
   display: grid;
-  gap: 7px;
-  margin-bottom: 16px;
+  gap: 8px;
+  margin-bottom: 20px;
 }
 label :deep(.ant-input-affix-wrapper) {
-  min-height: 38px;
+  min-height: 42px;
 }
 label button,
 label :deep(.ant-input-prefix) {
@@ -385,9 +516,16 @@ label button:hover {
 label :deep(.ant-input-prefix) {
   margin-right: 9px;
 }
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--hover);
+  padding: 11px 12px;
+  border-radius: 8px;
+}
 footer {
-  margin-top: 20px;
-  justify-content: flex-start;
+  margin-top: 24px;
 }
 footer :last-child {
   order: -1;
@@ -395,9 +533,29 @@ footer :last-child {
 p[role='alert'] {
   color: var(--bad);
 }
-.devices {
-  border-left: 1px solid var(--line);
-  padding-left: clamp(24px, 3vw, 44px);
+h2 button {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  gap: 3px;
+  padding: 5px;
+  border-radius: 6px;
+}
+h2 button:enabled:hover {
+  color: var(--primary);
+  background: var(--accent-bg);
+}
+.option {
+  justify-content: space-between;
+  padding-block: 12px;
+}
+.option + .option,
+.session:not(.current) + .session {
+  border-top: 1px solid var(--line);
+}
+.option:last-child {
+  padding-bottom: 0;
 }
 i,
 em {
@@ -415,47 +573,50 @@ em,
   padding: 3px 8px;
 }
 .session {
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-  gap: 10px;
+  padding: 16px 0;
 }
-.session:first-of-type {
-  padding-top: 0;
+.session.current {
+  background: var(--hover);
+  border-radius: 9px;
+  padding: 14px;
+  margin-bottom: 14px;
 }
 .session div {
   flex: 1;
+  overflow-wrap: anywhere;
 }
-.session span {
+.session > span {
   color: var(--good);
   background: color-mix(in srgb, var(--good) 9%, transparent);
   border-radius: 6px;
 }
-small {
+.session small {
   display: block;
   margin-top: 4px;
 }
-.personal {
-  container-type: inline-size;
+@container (max-width: 880px) {
+  .security-art {
+    transform: scale(0.8) rotate(-12deg);
+    right: 5%;
+  }
 }
 @container (max-width:760px) {
   .columns {
-    grid-template-columns: 1fr;
-    padding: 18px;
-    gap: 22px;
-  }
-  .account {
-    padding: 18px;
-  }
-  .devices {
-    padding: 20px 0 0;
-    border-left: none;
-    border-top: 1px solid var(--line);
+    grid-template-columns: minmax(0, 1fr);
   }
   .session {
     flex-wrap: wrap;
   }
   small {
     font-size: 12px;
+  }
+}
+@container (max-width: 570px) {
+  .account > div:first-of-type {
+    max-width: none;
+  }
+  .security-art {
+    display: none;
   }
 }
 </style>

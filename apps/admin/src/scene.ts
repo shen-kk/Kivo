@@ -14,7 +14,7 @@ import {
   type BufferGeometry,
   type Material,
 } from 'three'
-import type { MascotPose } from './mascotPose'
+import type { MascotPose } from '@kit/ui'
 
 type Point = [number, number, number]
 // Sweep a rounded foreleg from a shoulder inside the torso to the palm.

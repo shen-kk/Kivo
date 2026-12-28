@@ -1,0 +1,30 @@
+import { createApp } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
+import App from './App.vue'
+import { adminRequest, account } from './session'
+import { personal } from './personal'
+import { localApps } from './localApps'
+import './style.css'
+
+export function mount(withAdmin: boolean) {
+  if (isTauri() && location.search === '?companion=1') {
+    document.documentElement.classList.add('pet-window')
+    import('./DesktopPet.vue').then(({ default: Pet }) => createApp(Pet).mount('#app'))
+  } else {
+    if (withAdmin)
+      Object.assign(window, {
+        kivoAdminRequest: adminRequest,
+        kivoPersonal(
+          id: string,
+          user: string,
+          key: string,
+          update?: { revision: number; value: string | null },
+        ) {
+          if (!user || account.value !== user || !localApps.some((app) => app.id === id))
+            throw Error('请先登录当前账号')
+          return personal('app.' + id, key, update && { ...update, owner: user })
+        },
+      })
+    createApp(App, { withAdmin }).mount('#app')
+  }
+}

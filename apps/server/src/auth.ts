@@ -19,6 +19,8 @@ import { join, basename } from 'node:path'
 import type { FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { client, body, signed, checkPage, type Feature, type Req, type Actor } from './core.js'
+import { objects } from './objects.js'
+import { personal } from './personal.js'
 
 const avatarSchema = z.strictObject({ png: z.string().max(400000).base64() })
 const changePassword = z.strictObject({
@@ -77,6 +79,18 @@ export const setup: Feature = async (ctx) => {
   const q = ctx.db!.query
   await q`create table if not exists kivo_accounts (id text primary key,role text not null,salt text not null,secret text not null)`
   await q`create table if not exists kivo_avatars (account text primary key references kivo_accounts(id), png text not null)`
+  await q`create table if not exists kivo_avatar_files (account text primary key references kivo_accounts(id),file_id text not null)`
+  const files = await objects(ctx)
+  const cleanup = (id: string) =>
+    files.removeAvatar(id).catch(() => console.warn('旧头像文件待清理', id))
+  // The old row remains recoverable until both the file and its pointer have been committed.
+  for (const row of await q`select account,png from kivo_avatars`) {
+    const id = await files.saveAvatar(Buffer.from(row.png, 'base64'))
+    const [added] =
+      await q`insert into kivo_avatar_files(account,file_id) values(${row.account},${id}) on conflict(account) do nothing returning account`
+    if (!added) await cleanup(id)
+    await q`delete from kivo_avatars where account=${row.account} and png=${row.png}`
+  }
   await q`create table if not exists kivo_sessions (id text primary key,digest text unique not null,account text not null references kivo_accounts(id),client text not null,expires bigint not null)`
   await q`create index if not exists session_account on kivo_sessions(account,expires)`
   for (const role of ['admin', 'editor', 'viewer']) {
@@ -140,8 +154,8 @@ export const setup: Feature = async (ctx) => {
     @ApiCookieAuth()
     @ApiBearerAuth()
     async avatar(@Request() req: Req) {
-      const [row] = await q`select png from kivo_avatars where account=${signed(req).id}`
-      return row?.png ?? null
+      const [row] = await q`select file_id from kivo_avatar_files where account=${signed(req).id}`
+      return row ? (await files.avatar(row.file_id)).toString('base64') : null
     }
     @Put('avatar')
     @ApiCookieAuth()
@@ -160,14 +174,24 @@ export const setup: Feature = async (ctx) => {
         bytes.subarray(-12).toString('hex') !== '0000000049454e44ae426082'
       )
         throw new BadRequestException('头像格式无效')
-      await q`insert into kivo_avatars(account,png) values(${actor.id},${png}) on conflict(account) do update set png=excluded.png`
+      const [old] = await q`select file_id from kivo_avatar_files where account=${actor.id}`
+      const id = await files.saveAvatar(bytes)
+      try {
+        await q`insert into kivo_avatar_files(account,file_id) values(${actor.id},${id}) on conflict(account) do update set file_id=excluded.file_id`
+      } catch (error) {
+        await cleanup(id)
+        throw error
+      }
+      if (old) await cleanup(old.file_id)
       return true
     }
     @Delete('avatar')
     @ApiCookieAuth()
     @ApiBearerAuth()
     async deleteAvatar(@Request() req: Req) {
-      await q`delete from kivo_avatars where account=${signed(req).id}`
+      const [row] =
+        await q`delete from kivo_avatar_files where account=${signed(req).id} returning file_id`
+      if (row) await cleanup(row.file_id)
       return true
     }
     @Get('sessions')
@@ -274,5 +298,5 @@ export const setup: Feature = async (ctx) => {
       return ctx.journal.list(kind, req.query)
     }
   }
-  return [Auth, Operations]
+  return [Auth, Operations, await personal(ctx)]
 }

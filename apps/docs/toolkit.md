@@ -31,6 +31,12 @@ pnpm dev:all
 | assistant | 后台和桌面新用户的助手默认值，已有偏好优先 |
 | exportCsv | 通用表格 CSV 导出，仍受角色权限约束 |
 
+## 数据存储开发规范
+
+新增持久化功能时，先按根目录 `AGENTS.md` 的「数据存储与同步」确定数据归属。例如，默认浏览器跟设备走，本机草稿需区分账号，头像跟账号走，订单按业务权限共享。开发时应同时说明退出登录、换设备和同步失败后用户能看到什么。
+
+客户端接入和微应用示例见[平台与数据接入](./platforms#数据保存和跨设备使用)，接口、文件存储和迁移要求见[多设备与文件存储](./server#多设备与文件存储)。
+
 ## AI 开发
 
 用 Codex 打开根目录读取 AGENTS.md，Claude Code 读取 CLAUDE.md，Cursor 读取 .cursor/rules。可直接要求 AI 读取 skills/create-page/SKILL.md，生成包含名称、状态、创建时间的商品列表并验证筛选、编辑、分页。其余指引包括 create-api、create-form、create-component 和 create-module。字段与接口仍须按真实业务定义。

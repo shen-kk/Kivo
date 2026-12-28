@@ -1,4 +1,5 @@
 import { brand, palette } from '@kit/design'
+import { device } from '@kit/ui/storage'
 
 export const modes = [
   { key: 'light', label: '浅色' },
@@ -12,6 +13,7 @@ export const defaults = {
   large: false,
   compact: false,
   hints: true,
+  siteBrowser: 'external' as 'external' | 'internal',
   companion: brand.features.assistant,
   walking: true,
   pinned: true,
@@ -19,16 +21,17 @@ export const defaults = {
 }
 export const storageKey = 'kit.desktop.preferences.v1'
 
-export function readPreferences() {
+export function readPreferences(): typeof defaults {
   try {
-    const p = JSON.parse(localStorage.getItem(storageKey) || '{}')
+    const p = JSON.parse(device.get(storageKey) || '{}')
     return {
       mode: modes.find(({ key }) => key === p.mode)?.key ?? defaults.mode,
       accent: palette.includes(p.accent) ? String(p.accent) : defaults.accent,
       large: p.large === true,
       compact: p.compact === true,
       hints: p.hints !== false,
-      companion: typeof p.companion === 'boolean' ? p.companion : defaults.companion,
+      siteBrowser: p.siteBrowser === 'internal' ? 'internal' : defaults.siteBrowser,
+      companion: brand.features.assistant && p.companion !== false,
       walking: p.walking !== false,
       pinned: p.pinned !== false,
       desktopPet: p.desktopPet !== false,

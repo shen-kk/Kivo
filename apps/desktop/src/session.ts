@@ -1,0 +1,73 @@
+import { ref } from 'vue'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { Toast } from '@kit/ui'
+
+// The host owns one session. Apps only receive the account name, never the cookie.
+export const account = ref('')
+export const avatar = ref('')
+export const role = ref('')
+export const signingOut = ref(false)
+export async function logout() {
+  if (signingOut.value) return false
+  signingOut.value = true
+  try {
+    const [status] = await adminRequest('auth/logout', 'POST')
+    if (status !== 401 && (status < 200 || status >= 300)) throw Error()
+    return true
+  } catch {
+    Toast.error('退出失败，请检查服务连接')
+    return false
+  } finally {
+    signingOut.value = false
+  }
+}
+let generation = 0
+export async function adminRequest(
+  path: string,
+  method: string,
+  body?: string,
+): Promise<[number, string]> {
+  const before = generation
+  let result: [number, string]
+  if (isTauri()) {
+    result = await invoke('admin_request', { path, method, body })
+  } else {
+    if (!/^(auth|admin|permissions|notifications)(\/|\?|$)/.test(path)) throw Error('无效请求')
+    const response = await fetch('/api/v1/' + path, {
+      method,
+      body,
+      headers: { 'X-Kivo-Request': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      signal: AbortSignal.timeout(12000),
+    })
+    result = [response.status, await response.text()]
+  }
+  const [status, text] = result
+  const success = status >= 200 && status < 300
+  if (before === generation) {
+    if (status === 401 || (success && ['auth/logout', 'auth/password'].includes(path))) {
+      generation++
+      account.value = ''
+      avatar.value = ''
+      role.value = ''
+    } else if (success && path === 'auth/avatar') {
+      const png = method === 'GET' ? JSON.parse(text).data : body && JSON.parse(body).png
+      avatar.value = typeof png === 'string' && png ? 'data:image/png;base64,' + png : ''
+    } else if (success && ['auth/login', 'auth/me'].includes(path)) {
+      const actor = JSON.parse(text).data
+      if (actor.client !== 'admin' || typeof actor.id !== 'string') throw Error('需要后台会话')
+      if (path === 'auth/login') {
+        generation++
+        avatar.value = ''
+        void adminRequest('auth/avatar', 'GET').catch(() => {})
+      }
+      const roles: Record<string, string> = {
+        admin: '系统管理员',
+        editor: '普通成员',
+        viewer: '只读访客',
+      }
+      role.value = roles[actor.role] || '已登录'
+      account.value = actor.id
+    }
+  }
+  return result
+}

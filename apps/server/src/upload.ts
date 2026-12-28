@@ -30,6 +30,7 @@ import { fileTypeFromFile } from 'file-type'
 import { z } from 'zod'
 import { uploadMaxMB, chunkBytes, signed, checkPage, body, type Req, type Feature } from './core.js'
 import type {} from '@fastify/multipart'
+import { objects } from './objects.js'
 const formats = [
   'image/png',
   'image/jpeg',
@@ -69,6 +70,8 @@ const policy = z.strictObject({
 })
 export const setup: Feature = async (ctx) => {
   const q = ctx.db!.query
+  const files = await objects(ctx)
+  await q`create table if not exists kivo_remote_files(id text primary key, object_key text not null)`
   const storageRoot = resolve(ctx.dir, process.env.KIVO_UPLOAD_ROOT || '.')
   await mkdir(storageRoot, { recursive: true, mode: 0o700 })
   async function directory(name: string, create = true) {
@@ -146,9 +149,24 @@ export const setup: Feature = async (ctx) => {
     )
       throw new BadRequestException('不支持此格式或内容不匹配')
     const mime = verified ? detected! : 'application/octet-stream'
-    await q`insert into kivo_file_names(id,name) values(${id},${name})`
-    await q`insert into kivo_file_paths(id,directory) values(${id},${folderName})`
-    await q`insert into kivo_files(id,owner,mime) values(${id},${actor.id},${mime})`
+    const objectKey = 'uploads/' + folderName + '/' + id
+    if (files.remote) await files.publish(objectKey, path)
+    try {
+      await q`insert into kivo_file_names(id,name) values(${id},${name})`
+      await q`insert into kivo_file_paths(id,directory) values(${id},${folderName})`
+      if (files.remote)
+        await q`insert into kivo_remote_files(id,object_key) values(${id},${objectKey})`
+      await q`insert into kivo_files(id,owner,mime) values(${id},${actor.id},${mime})`
+    } catch (error) {
+      if (files.remote) {
+        await q`delete from kivo_remote_files where id=${id}`
+        await files.discard(objectKey).catch(() => {})
+      }
+      await q`delete from kivo_file_names where id=${id}`
+      await q`delete from kivo_file_paths where id=${id}`
+      throw error
+    }
+    if (files.remote) await unlink(path).catch(() => console.warn('上传缓存待清理', id))
     req.target = id
     return { id, url: '/api/v1/files/' + id }
   }
@@ -343,9 +361,13 @@ export const setup: Feature = async (ctx) => {
       const [row] =
         await q`select f.mime,p.directory,n.name from kivo_files f left join kivo_file_names n on n.id=f.id left join kivo_file_paths p on p.id=f.id where f.id=${id} and f.owner=${signed(req).id}`
       if (!row) throw new NotFoundException()
-      const path = join(await directory(row.directory ?? 'files', false), id)
-      if (!(await lstat(path).catch(() => null))?.isFile()) throw new NotFoundException()
-      return new StreamableFile(createReadStream(path), {
+      const [remote] = await q`select object_key from kivo_remote_files where id=${id}`
+      async function disk() {
+        const path = join(await directory(row.directory ?? 'files', false), id)
+        if (!(await lstat(path).catch(() => null))?.isFile()) throw new NotFoundException()
+        return createReadStream(path)
+      }
+      return new StreamableFile(remote ? await files.download(remote.object_key) : await disk(), {
         type: row.mime,
         disposition:
           row.mime.startsWith('image/') || row.mime.startsWith('video/')

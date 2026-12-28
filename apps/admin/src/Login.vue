@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { api, connected } from './server'
+import { api, connected, embedded, loginTarget } from './server'
 import { syncIdentity } from './access'
 import { t, english, switchLanguage } from './locale'
 import { computed, onUnmounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from '@lucide/vue'
 import Scene from './Scene.vue'
-import type { MascotPose } from './mascotPose'
+import type { MascotPose } from '@kit/ui'
 import { Button, Input, Logo } from '@kit/ui'
 import { brand } from '@kit/design'
 import { profiles, setIdentity, permitted, landing } from './access'
@@ -73,6 +73,7 @@ async function login() {
         account: account.value.trim(),
         password: password.value,
       })
+      if (loginTarget) return
       await syncIdentity()
     } catch (e) {
       error.value = e instanceof Error ? e.message : '登录失败'
@@ -119,13 +120,20 @@ onUnmounted(() => {
     </div>
     <main>
       <form @submit.prevent="login">
-        <div class="context">
+        <div v-if="!embedded" class="context">
           <Logo />{{ brand.name === '应用模板' ? brand.adminTitle : brand.name }}
         </div>
         <button type="button" class="language" aria-label="中文 / English" @click="switchLanguage">
           {{ english ? '中文' : 'EN' }}
         </button>
-        <h1>{{ t('登录工作空间') }}</h1>
+        <h1>
+          {{
+            loginTarget
+              ? (english ? 'Sign in to ' : '登录') + loginTarget
+              : t(embedded ? '登录管理后台' : '登录工作空间')
+          }}
+        </h1>
+        <p v-if="embedded" class="login-hint">{{ t('使用网页后台的账号和密码登录。') }}</p>
         <label for="account">{{ t('账号') }}</label>
         <Input
           id="account"
@@ -352,6 +360,9 @@ small {
   display: block;
   font-size: 13px;
   margin-top: 9px;
+}
+.login-hint {
+  color: var(--muted);
 }
 .error {
   color: var(--bad);

@@ -1,14 +1,18 @@
-import { connected } from './server'
+import { connected, embedded, loginTarget } from './server'
+import { initDevice } from '@kit/ui/storage'
+import { loadLanguage } from './locale'
 import { syncIdentity } from './access'
 import { tablePolicy } from '@kit/pro'
 import { plugins } from './plugins'
 import { setIdentity, profiles, identity, permitted, landing, allowed } from './access'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
 import App from './App.vue'
 import { pages } from './pages'
 import './style.css'
+await initDevice()
+loadLanguage()
 const routes = [
   ...(connected
     ? ['logs', 'settings'].map((key) => ({
@@ -28,7 +32,7 @@ const routes = [
   { path: '/:pathMatch(.*)*', redirect: landing },
 ]
 // Preserve bookmarks created before history routing.
-if (location.pathname === '/' && /^#\/[\w-]+(?:\?|$)/.test(location.hash)) {
+if (!embedded && location.pathname === '/' && /^#\/[\w-]+(?:\?|$)/.test(location.hash)) {
   window.history.replaceState(window.history.state, '', location.hash.slice(1))
 }
 // Static hosting needs a real entry file for each history route.
@@ -39,7 +43,7 @@ if (/^[a-z0-9-]+\/$/.test(relative))
     '',
     location.pathname.slice(0, -1) + location.search + location.hash,
   )
-if (connected) await syncIdentity().catch(() => setIdentity(null))
+if (connected && !loginTarget) await syncIdentity().catch(() => setIdentity(null))
 if (
   !connected &&
   import.meta.env.VITE_KIVO_PREVIEW === 'true' &&
@@ -48,7 +52,10 @@ if (
   setIdentity(profiles[0])
   history.replaceState(history.state, '', location.pathname)
 }
-const router = createRouter({ history: createWebHistory(import.meta.env.BASE_URL), routes })
+const router = createRouter({
+  history: embedded ? createWebHashHistory() : createWebHistory(import.meta.env.BASE_URL),
+  routes,
+})
 router.beforeEach((to) => {
   if (to.path === '/login') return identity.value ? landing() : true
   if (!identity.value) return { path: '/login', query: { redirect: to.fullPath } }

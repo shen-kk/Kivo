@@ -1,0 +1,5 @@
+services:
+  server:
+    environment:
+      DATABASE_DRIVER: postgres
+      DATABASE_URL: ${DATABASE_URL:?Configure a dedicated PostgreSQL database}

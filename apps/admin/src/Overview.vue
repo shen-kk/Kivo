@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { WelcomeBanner } from '@kit/ui'
 import { t, english } from './locale'
-import { CalendarDays, ShieldCheck, Search, BookOpen, ArrowUpRight, Table2 } from '@lucide/vue'
+import { ShieldCheck, Search, BookOpen, ArrowUpRight, Table2 } from '@lucide/vue'
 import { menus, permitted, identity, visibleMenus } from './access'
 import { usePreferences } from './preferences'
 import { palette } from '@kit/design'
@@ -15,24 +15,13 @@ const modes = [
 import Scene from './Scene.vue'
 defineProps<{ docs: string }>()
 defineEmits(['settings', 'search'])
-const date = computed(() =>
-  new Intl.DateTimeFormat(english.value ? 'en' : 'zh-CN', {
-    month: 'long',
-    day: 'numeric',
-    weekday: 'long',
-  }).format(new Date()),
-)
 </script>
 <template>
   <div class="dashboard">
-    <section class="welcome">
-      <div>
-        <p><CalendarDays :size="16" />{{ date }}</p>
-        <h1>{{ english ? 'Welcome, ' : '欢迎回来，' }}{{ identity?.name }}</h1>
-        <span>{{ identity?.role }}</span>
-      </div>
-      <div class="art"><Scene compact /></div>
-    </section>
+    <WelcomeBanner :name="identity?.name || ''" :english="english" :mascot="prefs.companion">
+      <span class="user-role">{{ identity?.role }}</span>
+      <template #art><Scene compact /></template>
+    </WelcomeBanner>
     <h2>{{ t('快捷入口') }}</h2>
     <div class="actions">
       <RouterLink v-if="permitted('/access')" to="/access"
@@ -127,7 +116,6 @@ const date = computed(() =>
 .dashboard {
   container-type: inline-size;
 }
-.welcome,
 .actions > * {
   display: flex;
   align-items: center;
@@ -136,31 +124,9 @@ const date = computed(() =>
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
 }
-.welcome {
-  position: relative;
-  overflow: hidden;
-  min-height: clamp(176px, 17cqw, 226px);
-  padding: 3.5cqw;
-  background:
-    radial-gradient(
-      ellipse 42% 140% at 78% 100%,
-      color-mix(in srgb, var(--primary) 18%, transparent),
-      transparent
-    ),
-    linear-gradient(110deg, var(--surface) 28%, var(--accent-bg));
-}
-.art {
-  position: absolute;
-  right: 4%;
-  width: 34%;
-  height: 100%;
-}
-h1 {
-  font-weight: 650;
-  font-size: clamp(19px, 3cqw, 32px);
-  margin: 14px 0;
-}
-.welcome span {
+.user-role {
+  display: inline-block;
+  margin-top: clamp(14px, 3vh, 28px);
   background: var(--accent-bg);
   color: var(--primary);
   border-radius: 6px;
@@ -216,13 +182,6 @@ p {
   flex: none;
 }
 @container (max-width:560px) {
-  .welcome {
-    min-height: 160px;
-  }
-  .art {
-    right: 0;
-    width: 40%;
-  }
   .actions {
     gap: 10px;
   }

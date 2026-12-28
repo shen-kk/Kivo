@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch, reactive } from 'vue'
-import { PanelsTopLeft, ArrowLeft } from '@lucide/vue'
+import { onMounted, onUnmounted, watch, reactive } from 'vue'
 import { Button } from '@kit/ui'
 import { localApps } from './localApps'
-const props = defineProps<{ dark: boolean; accent: string; large: boolean }>()
-const active = ref('')
+const props = defineProps<{
+  active?: string
+  account: string
+  dark: boolean
+  mode: string
+  accent: string
+  large: boolean
+}>()
+const emit = defineEmits<{ theme: [value: { mode?: unknown; accent?: unknown }] }>()
 const sessions = reactive(
   new Map<string, { src: string; state: 'loading' | 'ready' | 'failed'; slow: boolean }>(),
 )
@@ -17,9 +23,10 @@ function stop(id: string) {
 function load(id: string) {
   if (sessions.has(id)) return
   const app = localApps.find((a) => a.id === id)
-  if (!app) return
+  if (!app || (app.desktopLogin && !props.account)) return
   const query = new URLSearchParams({
     dark: props.dark ? '1' : '0',
+    mode: props.mode,
     accent: props.accent,
     large: props.large ? '1' : '0',
     v: app.version,
@@ -32,7 +39,10 @@ function load(id: string) {
   ])
 }
 function theme(id: string) {
-  frames.get(id)?.contentWindow?.postMessage({ type: 'kit.theme', ...props }, location.origin)
+  const { dark, accent, large, mode } = props
+  frames
+    .get(id)
+    ?.contentWindow?.postMessage({ type: 'kit.theme', dark, accent, large, mode }, location.origin)
 }
 function receive(event: MessageEvent) {
   const id = event.data?.id
@@ -40,39 +50,39 @@ function receive(event: MessageEvent) {
   if (
     !session ||
     event.origin !== location.origin ||
-    event.source !== frames.get(id)?.contentWindow ||
-    event.data?.type !== 'kit.ready'
+    event.source !== frames.get(id)?.contentWindow
   )
     return
+  if (event.data?.type === 'kit.setTheme' && props.active === id) emit('theme', event.data)
+  if (event.data?.type !== 'kit.ready') return
   stop(id)
   session.state = 'ready'
   theme(id)
 }
 watch(
-  () => [props.dark, props.large, props.accent],
+  () => [props.dark, props.large, props.accent, props.mode],
   () => sessions.forEach((_, id) => theme(id)),
 )
-function close() {
-  const id = active.value
-  active.value = ''
-  if (!localApps.find((a) => a.id === id)?.keepAlive) {
-    stop(id)
-    sessions.delete(id)
-  }
-}
+watch(
+  () => props.active,
+  (id, previous) => {
+    if (previous && !localApps.find((app) => app.id === previous)?.keepAlive) {
+      stop(previous)
+      sessions.delete(previous)
+    }
+    if (id) load(id)
+  },
+  { immediate: true },
+)
 function retry(id: string) {
   sessions.delete(id)
   load(id)
-}
-function open(id: string) {
-  load(id)
-  active.value = id
 }
 let timer: number
 onMounted(() => {
   window.addEventListener('message', receive)
   timer = window.setTimeout(() => {
-    const first = localApps.find((a) => a.preload)
+    const first = localApps.find((a) => a.preload && !a.desktopLogin)
     if (first) load(first.id)
   }, 350)
 })
@@ -83,87 +93,47 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <section v-if="localApps.length" aria-label="本地应用" class="local-menu">
-    <h2>本地应用</h2>
-    <div>
-      <button
-        v-for="item in localApps"
-        :key="item.id"
-        class="nav-item"
-        :title="item.name"
-        :aria-label="item.name"
-        @click="open(item.id)"
-      >
-        <PanelsTopLeft :size="18" /><span>{{ item.name }}</span>
-      </button>
+  <section
+    v-for="[id, s] in sessions"
+    :key="id"
+    v-show="id === active"
+    class="local-view"
+    :aria-label="localApps.find((app) => app.id === id)?.name"
+  >
+    <iframe
+      :data-account="account || undefined"
+      v-if="s.state !== 'failed'"
+      :ref="
+        (el) => {
+          if (el) frames.set(id, el as HTMLIFrameElement)
+          else frames.delete(id)
+        }
+      "
+      :src="s.src"
+      :title="localApps.find((a) => a.id === id)?.name"
+      :style="{ visibility: s.state === 'ready' ? 'visible' : 'hidden' }"
+    />
+    <div v-if="s.state === 'loading' && s.slow" role="status" class="waiting">正在打开…</div>
+    <div v-if="s.state === 'failed'" class="waiting">
+      应用未能启动<Button @click="retry(id)">重新打开</Button>
     </div>
-    <Teleport to="body">
-      <dialog
-        v-for="[id, s] in sessions"
-        :key="id"
-        :ref="
-          (el) => {
-            const d = el as HTMLDialogElement | null
-            if (d && active === id && !d.open) d.showModal()
-            else if (d && active !== id && d.open) d.close()
-          }
-        "
-        class="local-view"
-        :aria-label="localApps.find((a) => a.id === id)?.name"
-        @cancel.prevent="close"
-      >
-        <header>
-          <Button type="text" @click="close"><ArrowLeft :size="16" />返回</Button
-          ><b>{{ localApps.find((a) => a.id === id)?.name }}</b>
-        </header>
-        <iframe
-          v-if="s.state !== 'failed'"
-          :ref="
-            (el) => {
-              if (el) frames.set(id, el as HTMLIFrameElement)
-              else frames.delete(id)
-            }
-          "
-          :src="s.src"
-          :title="localApps.find((a) => a.id === id)?.name"
-          :style="{ visibility: s.state === 'ready' ? 'visible' : 'hidden' }"
-        />
-        <div v-if="s.state === 'loading' && s.slow" role="status" class="waiting">正在打开…</div>
-        <div v-if="s.state === 'failed'" class="waiting">
-          应用未能启动<Button @click="retry(id)">重新打开</Button>
-        </div>
-      </dialog>
-    </Teleport>
   </section>
 </template>
 <style scoped>
 .local-view {
-  padding: 0;
-  border: 0;
-  max-width: none;
-  max-height: none;
-  width: 100%;
-  height: 100%;
+  position: relative;
+  grid-column: 1 / -1;
   background: var(--surface);
-  color: inherit;
-}
-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 56px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line);
 }
 iframe {
   border: 0;
   display: block;
   width: 100%;
-  height: calc(100% - 56px);
+  height: 100%;
 }
 .waiting {
   position: absolute;
-  inset: 56px 0 0;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;

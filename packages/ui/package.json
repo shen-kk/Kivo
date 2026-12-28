@@ -16,5 +16,8 @@
     "exceljs": "^4.4.0",
     "vue": "^3.5.38"
   },
-  "exports": "./src/index.ts"
+  "exports": {
+    ".": "./src/index.ts",
+    "./storage": "./src/storage.ts"
+  }
 }

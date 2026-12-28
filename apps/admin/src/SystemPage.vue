@@ -27,7 +27,7 @@ import {
   FileText,
   Search,
 } from '@lucide/vue'
-import { api, hasModule } from './server'
+import { api, apiOrigin, hasModule } from './server'
 const route = useRoute(),
   router = useRouter()
 const path = ref(
@@ -111,7 +111,7 @@ const validFolder = computed(() => {
 })
 const storageRoot = ref(''),
   separator = ref('/')
-const uploadUrl = new URL('/api/v1/files', window.location.origin).href
+const uploadUrl = new URL('/api/v1/files', apiOrigin).href
 const storagePath = computed(() =>
   validFolder.value && policy.value
     ? storageRoot.value + policy.value.directory.split('/').join(separator.value)

@@ -44,8 +44,8 @@ function message(text: string) {
   window.clearTimeout(clear)
   clear = window.setTimeout(() => (notice.value = ''), 4800)
 }
-function changed(e: StorageEvent) {
-  if (e.key === storageKey) prefs.value = readPreferences()
+function changed(e: Event) {
+  if ((e as CustomEvent).detail === storageKey) prefs.value = readPreferences()
 }
 function incoming(e: Event) {
   message((e as CustomEvent<string>).detail)
@@ -128,7 +128,7 @@ async function tick() {
   if (alive) timer = window.setTimeout(tick, delay)
 }
 onMounted(() => {
-  window.addEventListener('storage', changed)
+  window.addEventListener('kivo-device-change', changed)
   window.addEventListener('pet-notice', incoming)
   motion.addEventListener('change', sync)
   void tick()
@@ -137,7 +137,7 @@ onUnmounted(() => {
   alive = false
   window.clearTimeout(timer)
   window.clearTimeout(clear)
-  window.removeEventListener('storage', changed)
+  window.removeEventListener('kivo-device-change', changed)
   window.removeEventListener('pet-notice', incoming)
   motion.removeEventListener('change', sync)
 })

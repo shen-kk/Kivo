@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import type { ListSchema } from './index'
 import { Toast } from '@kit/ui'
+import { device } from '@kit/ui/storage'
 
 export function useColumns(schema: ListSchema) {
   const key = 'kit.cols.' + schema.key
@@ -12,7 +13,7 @@ export function useColumns(schema: ListSchema) {
   const hidden = ref<string[]>([])
   const order = ref([...keys])
   try {
-    const raw = JSON.parse(localStorage.getItem(key) ?? 'null')
+    const raw = JSON.parse(device.get(key) ?? 'null')
     // Old projects stored only the array of hidden keys.
     const saved = Array.isArray(raw) ? raw : raw?.hidden
     if (Array.isArray(saved)) hidden.value = keys.filter((k) => saved.includes(k))
@@ -23,9 +24,9 @@ export function useColumns(schema: ListSchema) {
   } catch {
     /* Invalid local preferences fall back to the schema. */
   }
-  watch([hidden, order], () => {
+  watch([hidden, order], async () => {
     try {
-      localStorage.setItem(key, JSON.stringify({ hidden: hidden.value, order: order.value }))
+      await device.set(key, JSON.stringify({ hidden: hidden.value, order: order.value }))
     } catch {
       Toast.error('无法将列设置保存到本机')
     }

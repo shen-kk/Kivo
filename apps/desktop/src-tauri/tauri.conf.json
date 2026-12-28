@@ -12,7 +12,7 @@
     "macOSPrivateApi": true,
     "windows": [
       {
-        "title": "Kivo · 系统设置",
+        "title": "Kivo · 工作台",
         "width": 1030,
         "height": 720,
         "minWidth": 680,

@@ -29,7 +29,7 @@ test('官网预览岛可切换订单，窄屏无横向溢出', async ({ page }) 
 })
 test('桌面端产物和 Nitro 产物可独立运行', async ({ page, request }) => {
   await page.goto('http://127.0.0.1:4186')
-  await expect(page.getByRole('heading', { name: '系统设置' })).toBeVisible()
+  await expect(page.getByRole('main', { name: '工作台' })).toBeVisible()
   const res = await request.get('http://127.0.0.1:4185/api/orders?size=2')
   expect((await res.json()).items.length).toBe(2)
 })
@@ -340,7 +340,7 @@ test('Excel 往返保留前导零，错误文件不覆盖原数据', async ({ pa
 test('头像裁剪、联动字段、排序与团队选择', async ({ page }) => {
   const base = 'http://127.0.0.1:4187/examples.html?demo='
   await page.goto(base + 'crop')
-  await page.locator('input[type=file]').setInputFiles('apps/admin/src/elephant-rest.webp')
+  await page.locator('input[type=file]').setInputFiles('packages/ui/src/elephant-rest.webp')
   await page.getByLabel('缩放').fill('2')
   await page.getByText('确认裁剪').click()
   const src = await page.getByText('下载裁剪结果').getAttribute('href')
@@ -420,6 +420,7 @@ test('切换语言和主题后刷新保留偏好', async ({ page }) => {
 
 test('搜索只返回可用页面', async ({ page }) => {
   await page.goto('/overview')
+  await expect(page.getByTitle('搜索页面', { exact: true })).toBeVisible()
   await page.keyboard.press('Control+k')
   await page.getByPlaceholder('输入页面名称或路径').fill('excel')
   await expect(page.getByText('清空搜索')).toBeVisible()
@@ -518,10 +519,78 @@ test('登录 History 旧书签登录后保留查询参数，刷新仍能访问',
   await expect(page).toHaveURL('/access?tab=roles')
   await expect(page.locator('main')).toContainText('仅系统管理员')
 })
+test('桌面本机功能免登录，打开后台才验证会话，失效后可以返回本机', async ({ page }) => {
+  let signedIn = false
+  let checks = 0
+  const actor = { id: 'admin', role: 'admin', client: 'admin', session: 'current' }
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.slice('/api/v1/'.length)
+    if (path === 'auth/me') checks++
+    if (path === 'auth/login') {
+      expect(request.postDataJSON().client).toBe('admin')
+      signedIn = true
+    }
+    if (!signedIn) return route.fulfill({ status: 401, json: {} })
+    const data =
+      path === 'permissions'
+        ? []
+        : path === 'notifications'
+          ? { items: [] }
+          : path === 'auth/avatar'
+            ? null
+            : actor
+    await route.fulfill({ json: { data } })
+  })
+  await page.goto('http://127.0.0.1:4186')
+  const local = page.getByRole('button', { name: '返回工作台', exact: true })
+  const frame = page.frameLocator('iframe[title="管理后台"]')
+  await expect(page.getByRole('button', { name: /切换应用/ })).toHaveCount(0)
+  await page.getByRole('button', { name: '系统设置', exact: true }).click()
+  await page.getByRole('button', { name: '#7452d8' }).click()
+  await page.getByRole('button', { name: '深色', exact: true }).click()
+  await page.getByRole('button', { name: '工作台', exact: true }).click()
+  expect(checks).toBe(0)
+  await expect(page.locator('.tile')).toHaveCount(1)
+  await page.getByRole('button', { name: '管理后台', exact: true }).click()
+  await expect(frame.locator('html')).toHaveAttribute('data-mode', 'dark')
+  await frame.locator('#account').fill('admin')
+  await frame.locator('#password').fill('browser-test')
+  await frame.locator('#password').press('Enter')
+  await expect(frame.getByRole('heading', { name: '快捷入口' })).toBeVisible()
+  await expect(frame.getByRole('link', { name: '系统日志' })).toBeVisible()
+  await expect(frame.locator('.brand')).toHaveCount(0)
+  await expect(frame.getByLabel('使用主题色 2')).toHaveAttribute('aria-pressed', 'true')
+  await frame.getByLabel('使用主题色 5').click()
+  await frame.getByRole('button', { name: '浅色', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
+  await expect(page.locator('html')).toHaveCSS('--primary', '#cd5c2f')
+  await expect(page.locator('.app-title')).toHaveText('管理后台')
+  await expect(page.locator('.desktop-bar img')).toHaveCount(1)
+  await local.click()
+  await expect(page.locator('.account')).toContainText('admin')
+  await page.getByRole('button', { name: '管理后台', exact: true }).click()
+  await expect(frame.getByRole('heading', { name: '快捷入口' })).toBeVisible()
+  signedIn = false
+  await frame.getByRole('link', { name: '系统日志' }).click()
+  await expect(frame.locator('#account')).toBeVisible()
+  await local.click()
+  await expect(page.getByRole('button', { name: '点击登录' })).toBeVisible()
+  await page.getByRole('button', { name: '点击登录' }).click()
+  const login = page.frameLocator('.admin-frame')
+  await login.locator('#account').fill('admin')
+  await login.locator('#password').fill('browser-test')
+  await login.locator('#password').press('Enter')
+  await expect(page.getByRole('main', { name: '工作台' })).toBeVisible()
+  await expect(page.locator('.account')).toContainText('系统管理员')
+  await page.getByRole('button', { name: '退出登录' }).click()
+  await expect(page.getByRole('button', { name: '点击登录' })).toBeVisible()
+})
 test('桌面侧栏可折叠并恢复，切换设置和助手不丢失偏好', async ({ page }) => {
   await page.goto('http://127.0.0.1:4186')
   const nav = page.getByRole('navigation', { name: '桌面导航' })
   await expect(page.locator('iframe')).toHaveCount(0)
+  await nav.getByRole('button', { name: '系统设置' }).click()
   await page.getByRole('button', { name: '#7452d8' }).click()
   await page.getByRole('button', { name: '收起侧栏' }).click()
   await page.reload()
@@ -584,4 +653,248 @@ test('公共弹窗默认偏上，边界拖回、重开复位和搜索位置稳�
   expect((await box()).y).toBeCloseTo(top, 0)
   await modal.getByText('清空搜索').click()
   await expect(search).toBeFocused()
+})
+
+// Playwright silently skips URLs ending in /favicon.ico when intercepting requests.
+function routeTestIcons() {
+  const original = window.fetch
+  window.fetch = (input, options) =>
+    original(
+      typeof input === 'string' && input.endsWith('/favicon.ico') ? input + '?fixture' : input,
+      options,
+    )
+}
+test('网址图标只请求站点根目录，保存时无需等待，手动选择优先', async ({ page }) => {
+  await page.addInitScript(routeTestIcons)
+  await page.goto('http://127.0.0.1:4186')
+  let release!: () => void
+  const ready = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const requests: string[] = []
+  await page.route('https://icons.example.com/**', async (route) => {
+    requests.push(route.request().url())
+    await ready
+    await route.fulfill({
+      path: 'apps/desktop/src-tauri/icons/icon.png',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    })
+  })
+  await page.getByRole('button', { name: /添加应用/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('网站链接').fill('https://icons.example.com/docs?page=1#intro')
+  await dialog.getByLabel('应用名称').fill('官网文档')
+  await expect.poll(() => requests).toEqual(['https://icons.example.com/favicon.ico?fixture'])
+  await dialog.getByRole('button', { name: '添加', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  release()
+  await expect(page.locator('.tile img')).toHaveJSProperty('naturalWidth', 96)
+  await page.reload()
+  await page.getByRole('button', { name: '官网文档', exact: true }).hover()
+  await page.getByRole('button', { name: '编辑应用 官网文档' }).click()
+  await expect(dialog.getByText('来自 icons.example.com')).toBeVisible()
+  const icons = dialog.getByRole('group', { name: '应用图标' })
+  await expect(icons.getByRole('button')).toHaveText(['更换图标', '刷新图标', '恢复默认'])
+  await icons.getByRole('button', { name: '恢复默认' }).click()
+  await expect(icons.getByRole('button', { name: '恢复默认' })).toBeDisabled()
+  await icons.getByRole('button', { name: '获取图标' }).click()
+  await expect(dialog.getByAltText('应用图标预览')).toBeVisible()
+  await dialog.locator('input[type=file]').setInputFiles('apps/desktop/src-tauri/icons/icon.ico')
+  await expect(dialog.getByText('来自 icons.example.com')).toHaveCount(0)
+  await dialog.getByLabel('网站链接').fill('https://icons.example.com:8443/other')
+  await dialog.getByRole('button', { name: '保存修改' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('.tile img')).toHaveJSProperty('naturalWidth', 96)
+  expect(requests).toHaveLength(2)
+})
+
+test('桌面网址应用可新增、上传与恢复图标、搜索、更名、打开和删除', async ({ page }) => {
+  await page.addInitScript(routeTestIcons)
+  await page.goto('http://127.0.0.1:4186')
+  await page.route('https://docs.example.com/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>Local site fixture</h1>' }),
+  )
+  await page.getByRole('button', { name: /添加应用/ }).click()
+  const dialog = page.getByRole('dialog')
+  const url = dialog.getByLabel('网站链接')
+  const name = dialog.getByLabel('应用名称')
+  const add = dialog.getByRole('button', { name: '添加', exact: true })
+  await url.fill('file:///invalid')
+  await add.click()
+  await expect(dialog.getByRole('alert')).toContainText('HTTP')
+  await url.fill('docs.example.com/guide')
+  await expect(name).toHaveValue('docs.example.com')
+  await name.fill('资料')
+  await dialog.getByLabel('图标颜色 #7452d8').click()
+  const file = dialog.locator('input[type=file]')
+  await file.setInputFiles({
+    name: 'bad.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('broken'),
+  })
+  await expect(dialog.getByRole('alert')).toContainText('无法读取图标')
+  await file.setInputFiles('apps/desktop/src-tauri/icons/icon.png')
+  const preview = dialog.getByAltText('应用图标预览')
+  await expect(preview).toHaveJSProperty('naturalWidth', 96)
+  await add.click()
+  await expect(dialog).toBeHidden()
+  await page.reload()
+  await expect(page.locator('.tile img')).toHaveJSProperty('naturalWidth', 96)
+  const tools = page.locator('.entry .tools')
+  await page.mouse.move(5, 5)
+  await expect(tools).toHaveCSS('opacity', '0')
+  await page.getByRole('button', { name: '资料', exact: true }).hover()
+  await expect(tools).toHaveCSS('opacity', '1')
+  await page.getByRole('button', { name: '编辑应用 资料' }).click()
+  await expect(preview).toBeVisible()
+  await dialog.getByRole('button', { name: '恢复默认' }).click()
+  await expect(dialog.getByLabel('图标颜色 #7452d8')).toHaveAttribute('aria-pressed', 'true')
+  await file.setInputFiles('apps/desktop/src-tauri/icons/icon.ico')
+  await expect(preview).toHaveJSProperty('naturalWidth', 96)
+  await expect(url).toHaveValue('https://docs.example.com/guide')
+  await name.fill('产品文档')
+  await dialog.getByRole('button', { name: '保存修改' }).click()
+  await page.getByRole('button', { name: '系统设置', exact: true }).click()
+  await page.getByRole('button', { name: '内置浏览器', exact: true }).click()
+  await page.reload()
+  await page.getByRole('button', { name: '列表视图' }).click()
+  await page.getByRole('textbox', { name: '搜索应用' }).fill('产品')
+  await page.getByRole('textbox', { name: '搜索应用' }).press('Enter')
+  await expect(page.locator('.app-title img')).toHaveJSProperty('naturalWidth', 96)
+  await expect(page.frameLocator('iframe[title="产品文档"]').getByRole('heading')).toHaveText(
+    'Local site fixture',
+  )
+  await page.getByRole('button', { name: '返回工作台' }).click()
+  await expect(page.getByRole('button', { name: '列表视图' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  const remove = page.getByRole('button', { name: '删除应用 产品文档' })
+  const product = page.getByRole('button', { name: '产品文档', exact: true })
+  await page.mouse.move(5, 5)
+  await expect(tools).toHaveCSS('opacity', '0')
+  await product.hover()
+  await expect(tools).toHaveCSS('opacity', '1')
+  await page.mouse.move(5, 5)
+  await expect(tools).toHaveCSS('opacity', '0')
+  await product.focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: '编辑应用 产品文档' })).toBeFocused()
+  await expect(tools).toHaveCSS('opacity', '1')
+  await remove.click()
+  await expect(dialog).toContainText('产品文档')
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).toBeHidden()
+  await product.hover()
+  await remove.click()
+  await dialog.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.locator('.tile')).toHaveCount(1)
+  await page.reload()
+  await expect(page.getByRole('button', { name: '管理后台', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '产品文档' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /删除应用/ })).toHaveCount(0)
+})
+
+test('升级后网址应用默认外部打开，点击或搜索回车都留在工作台', async ({ page, context }) => {
+  const url = 'https://docs.example.com/guide?view=all#first'
+  await context.route('https://docs.example.com/**', (route) => route.fulfill({ body: 'docs' }))
+  await page.addInitScript((url) => {
+    localStorage.setItem('kit.desktop.preferences.v1', JSON.stringify({ compact: true }))
+    localStorage.setItem(
+      'kit.desktop.sites.v1',
+      JSON.stringify([{ id: 'site:123', name: '指南', url }]),
+    )
+  }, url)
+  await page.goto('http://127.0.0.1:4186')
+  const search = page.getByRole('textbox', { name: '搜索应用' })
+  for (const launch of [
+    () => page.getByRole('button', { name: '指南', exact: true }).click(),
+    async () => {
+      await search.fill('指南')
+      await search.press('Enter')
+    },
+  ]) {
+    const [external] = await Promise.all([context.waitForEvent('page'), launch()])
+    await expect(external).toHaveURL(url)
+    expect(await external.evaluate(() => window.opener === null)).toBe(true)
+    await external.close()
+    await expect(page.getByRole('main', { name: '工作台' })).toBeVisible()
+    await expect(page.locator('.site-view')).toHaveCount(0)
+  }
+  await expect(search).toHaveValue('指南')
+})
+
+test('桌面工作台小象会播放、回应摸头并尊重系统减少动态效果', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('http://127.0.0.1:4186')
+  const pet = page.getByRole('button', { name: '摸摸小象' })
+  await expect(pet).toHaveAttribute('data-renderer', 'frames')
+  const sprite = pet.locator('.frames')
+  const before = await sprite.evaluate((el) => getComputedStyle(el).backgroundPosition)
+  await expect
+    .poll(() => sprite.evaluate((el) => getComputedStyle(el).backgroundPosition))
+    .not.toBe(before)
+  await pet.click()
+  await expect(pet).toHaveAttribute('data-pose', 'happy')
+  await expect(pet.locator('.heart')).toBeVisible()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(pet).toHaveAttribute('data-renderer', 'paused')
+  await page.getByRole('button', { name: '系统设置', exact: true }).click()
+  await expect(page.getByText('自动保存至本机')).toHaveCount(0)
+})
+test('网格和列表可横向翻页，搜索覆盖所有页面，长名称不撑开窗口', async ({ page }) => {
+  const entries = Array.from({ length: 29 }, (_, i) => ({
+    id: 'site:' + i,
+    name: '文档' + (i + 1) + '很长的应用名称'.repeat(5),
+    url: 'https://docs.example.com/' + i,
+    color: '#7452d8',
+  }))
+  await page.addInitScript(
+    (items) => localStorage.setItem('kit.desktop.sites.v1', JSON.stringify(items)),
+    entries,
+  )
+  await page.setViewportSize({ width: 1030, height: 720 })
+  await page.goto('http://127.0.0.1:4186')
+  const cards = page.locator('.tiles:not([inert]) .tile')
+  const carousel = page.locator('.carousel')
+  await expect(cards).toHaveCount(12)
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expect(cards.first()).toHaveAttribute('aria-label', entries[12].name)
+  await expect
+    .poll(() => carousel.evaluate((el) => Math.abs(el.scrollLeft - el.clientWidth)))
+    .toBeLessThan(2)
+  const box = (await cards.first().boundingBox())!
+  await page.mouse.move(box.x + 36, box.y + 28)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 211, box.y + 28, { steps: 8 })
+  await page.mouse.up()
+  await expect(cards.first()).toHaveAttribute('aria-label', entries[0].name)
+  await expect.poll(() => carousel.evaluate((el) => el.scrollLeft)).toBe(0)
+  await carousel.press('ArrowRight')
+  await expect(cards.first()).toHaveAttribute('aria-label', entries[12].name)
+  await page.getByRole('button', { name: '列表视图' }).click()
+  await expect(cards.first()).toHaveAttribute('aria-label', entries[0].name)
+  await expect.poll(() => carousel.evaluate((el) => el.scrollLeft)).toBe(0)
+  await carousel.hover()
+  await page.mouse.wheel(520, 0)
+  await expect(page.locator('.pager')).toContainText('2 /')
+  await page.getByRole('textbox', { name: '搜索应用' }).fill('文档29')
+  await expect(cards).toHaveCount(1)
+  await page.getByRole('button', { name: '清空搜索' }).click()
+  await page.getByRole('button', { name: '网格视图' }).click()
+  for (const [width, height] of [
+    [680, 450],
+    [1366, 768],
+    [1920, 1080],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await expect
+      .poll(() =>
+        page
+          .locator('main')
+          .evaluate((e) => e.scrollWidth === e.clientWidth && e.scrollHeight === e.clientHeight),
+      )
+      .toBe(true)
+  }
+  await expect(cards).toHaveCount(30)
 })

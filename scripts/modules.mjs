@@ -1,10 +1,13 @@
 export const modules = ['database', 'auth', 'permission', 'upload', 'notification']
 const dependencies = {
   database: ['drizzle-orm', 'postgres'],
-  auth: ['@fastify/cookie'],
+  auth: ['@fastify/cookie', 'minio'],
   permission: [],
   upload: ['@fastify/multipart', 'file-type'],
   notification: [],
+}
+export function moduleFiles(enabled) {
+  return [...enabled, ...(enabled.includes('auth') ? ['personal', 'objects'] : [])]
 }
 export function resolveModules(requested) {
   const set = new Set(requested)

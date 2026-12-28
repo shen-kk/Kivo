@@ -1,17 +1,58 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+mod sites;
+mod storage;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
     AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
+
+// The admin cookie lives only in this process. Never expose response headers to the WebView.
+#[tauri::command]
+async fn admin_request(
+    window: tauri::Webview,
+    client: tauri::State<'_, reqwest::Client>,
+    api: tauri::State<'_, storage::Service>,
+    method: String,
+    path: String,
+    body: Option<String>,
+) -> Result<(u16, String), String> {
+    let route = path.split('?').next().unwrap_or_default();
+    if window.label() != "main"
+        || !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE")
+        || !matches!(
+            route.split('/').next(),
+            Some("auth" | "admin" | "permissions" | "notifications")
+        )
+        || !route.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        })
+    {
+        return Err("无效的管理请求".into());
+    }
+    let url = format!("{}/api/v1/{path}", api.0);
+    let mut request = client
+        .request(method.parse().map_err(|_| "无效的请求方法")?, url)
+        .header("X-Kivo-Request", "1");
+    if let Some(json) = body {
+        request = request.header("Content-Type", "application/json").body(json);
+    }
+    let response = request.send().await.map_err(|_| "无法连接管理服务")?;
+    let status = response.status().as_u16();
+    let text = response.text().await.map_err(|_| "读取管理服务响应失败")?;
+    Ok((status, text))
+}
+
 #[derive(Default)]
 struct Pet {
     enabled: AtomicBool,
     pass: AtomicBool,
 }
 fn reveal(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
+    if let Some(main) = app.get_window("main") {
         let _ = main.show();
         let _ = main.unminimize();
         let _ = main.set_focus();
@@ -20,12 +61,17 @@ fn reveal(app: &AppHandle) {
 fn dispatch(app: &AppHandle, id: &str) {
     match id {
         "show" => reveal(app),
-        "exit" => app.exit(0),
+        "exit" => {
+            if let Some(main) = app.get_window("main") {
+                storage::remember(&main);
+            }
+            app.exit(0)
+        }
         "preferences" | "toggle" | "walk" | "pin" | "home" => {
             if id == "preferences" {
                 reveal(app)
             }
-            if let Some(main) = app.get_webview_window("main") {
+            if let Some(main) = app.get_webview("main") {
                 let _ = main.eval(format!(
                     "window.dispatchEvent(new CustomEvent('pet-command',{{detail:'{id}'}}))"
                 ));
@@ -62,7 +108,7 @@ fn home(w: &WebviewWindow) -> tauri::Result<()> {
 }
 #[tauri::command]
 async fn configure_pet(
-    window: WebviewWindow,
+    window: tauri::Webview,
     enabled: bool,
     pinned: bool,
     reset: bool,
@@ -73,6 +119,14 @@ async fn configure_pet(
     let app = window.app_handle();
     let state = app.state::<Pet>();
     let result = (|| -> tauri::Result<()> {
+        if app.tray_by_id("assistant").is_none() {
+            let tray = menu(app)?;
+            TrayIconBuilder::with_id("assistant")
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("桌面助手")
+                .menu(&tray)
+                .build(app)?;
+        }
         let existing = app.get_webview_window("pet");
         if !enabled {
             state.enabled.store(false, Ordering::Relaxed);
@@ -114,7 +168,7 @@ async fn configure_pet(
     result.map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn pet_notice(window: WebviewWindow, message: String) -> tauri::Result<()> {
+fn pet_notice(window: tauri::Webview, message: String) -> tauri::Result<()> {
     if window.label() == "main" {
         if let Some(w) = window.get_webview_window("pet") {
             let text = message
@@ -192,17 +246,25 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(Pet::default())
         .setup(|app| {
-            let tray = menu(app.handle())?;
-            TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("桌面助手")
-                .menu(&tray)
-                .build(app)?;
+            #[cfg(target_os = "windows")]
+            if let Some(main) = app.get_webview_window("main") {
+                main.set_decorations(false)?;
+            }
+            storage::setup(app)?;
+            app.manage(
+                reqwest::Client::builder()
+                    .cookie_store(true)
+                    .no_proxy()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(Duration::from_secs(12))
+                    .build()?,
+            );
             Ok(())
         })
         .on_menu_event(|app, event| dispatch(app, event.id().as_ref()))
         .on_window_event(|w, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                storage::remember(w);
                 if w.label() == "main" && w.state::<Pet>().enabled.load(Ordering::Relaxed) {
                     api.prevent_close();
                     let _ = w.hide();
@@ -215,6 +277,11 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            storage::device_load,
+            storage::device_set,
+            sites::site_action,
+            sites::site_icon,
+            admin_request,
             configure_pet,
             pet_step,
             pet_menu,

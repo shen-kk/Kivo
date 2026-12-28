@@ -1,9 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { realpathSync, writeFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import {
+  realpathSync,
+  writeFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  readdirSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
+import { createServer as httpServer } from 'node:http'
+import { buffer } from 'node:stream/consumers'
 import { journal } from './dist/journal.js'
 import { createServer } from './dist/server.js'
 const dir = mkdtempSync(join(tmpdir(), 'kivo-api-'))
@@ -14,9 +23,65 @@ process.env.KIVO_VIEWER_PASSWORD = password
 process.env.DATABASE_DRIVER = process.env.KIVO_TEST_PG ? 'postgres' : 'sqlite'
 process.env.KIVO_SQLITE_PATH = 'db/业务.sqlite'
 process.env.KIVO_UPLOAD_ROOT = join(dir, 'uploads')
+for (const name of Object.keys(process.env))
+  if (name.startsWith('KIVO_S3_')) delete process.env[name]
 process.env.DATABASE_URL =
   process.env.KIVO_TEST_PG || 'postgres://reader:private-test@db.example:5433/kivo?secret=hidden'
 test.after(() => rmSync(dir, { recursive: true, force: true }))
+test(
+  'S3 兼容存储通过本机模拟桶读写头像和上传文件',
+  {
+    skip: !JSON.parse(
+      readFileSync(new URL('../../project.config.json', import.meta.url)),
+    ).server.modules.includes('auth'),
+  },
+  async () => {
+    const { objects } = await import('./dist/objects.js')
+    const data = new Map()
+    const server = httpServer(async (req, res) => {
+      if (!req.headers.authorization || !req.url.startsWith('/kivo-test/'))
+        return res.writeHead(403).end()
+      if (req.method === 'PUT') {
+        data.set(req.url, await buffer(req))
+        return res.writeHead(200, { ETag: '"test"' }).end()
+      }
+      if (req.method === 'DELETE') {
+        data.delete(req.url)
+        return res.writeHead(204).end()
+      }
+      if (req.method === 'GET' && data.has(req.url)) return res.end(data.get(req.url))
+      res.writeHead(404).end()
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const config = {
+      KIVO_S3_ENDPOINT: 'http://127.0.0.1:' + server.address().port,
+      KIVO_S3_REGION: 'us-east-1',
+      KIVO_S3_BUCKET: 'kivo-test',
+      KIVO_S3_ACCESS_KEY: 'test',
+      KIVO_S3_SECRET_KEY: randomBytes(24).toString('hex'),
+    }
+    try {
+      Object.assign(process.env, config)
+      const store = await objects({ dir })
+      const bytes = randomBytes(64)
+      const photo = await store.saveAvatar(bytes)
+      assert.match(photo, /^s3:/)
+      assert.deepEqual(await store.avatar(photo), bytes)
+      const file = join(dir, 'sample.dat')
+      writeFileSync(file, bytes)
+      const key = 'uploads/files/example'
+      await store.publish(key, file)
+      assert.deepEqual(await buffer(await store.download(key)), bytes)
+      await store.removeAvatar(photo)
+      await store.discard(key)
+      assert.equal(data.size, 0)
+    } finally {
+      for (const key of Object.keys(config)) delete process.env[key]
+      server.close()
+      server.closeAllConnections()
+    }
+  },
+)
 test('核心不依赖数据库，关闭模块后不注册路由', async () => {
   const app = await createServer([])
   try {
@@ -70,6 +135,30 @@ test(
         phone = await login('app'),
         desktop = await login('desktop'),
         viewer = await login('admin', 'viewer')
+      const dataPath = 'auth/data/desktop/sites'
+      const payload = { owner: 'admin', revision: 0, value: 'private content' }
+      const spec = (await app.inject('/openapi.json')).json().paths['/api/v1/auth/data/{app}/{key}']
+      assert(spec.get && spec.put.responses[409])
+      await call('GET', dataPath, undefined, {}, 401)
+      await call('PUT', dataPath, payload, viewer, 403)
+      await call('PUT', dataPath, payload, admin)
+      await call('PUT', dataPath, payload, desktop, 409)
+      assert.deepEqual((await call('GET', dataPath, undefined, desktop)).json().data, {
+        ...payload,
+        revision: 1,
+      })
+      assert.equal((await call('GET', dataPath, undefined, viewer)).json().data.value, null)
+      assert.equal(
+        (await call('GET', 'auth/data/other/sites', undefined, admin)).json().data.value,
+        null,
+      )
+      await call('PUT', dataPath, { ...payload, revision: 1, value: null }, phone)
+      await call('PUT', dataPath, payload, admin, 409)
+      assert.deepEqual((await call('GET', dataPath, undefined, admin)).json().data, {
+        owner: 'admin',
+        revision: 2,
+        value: null,
+      })
       await call('PUT', 'admin/permissions', [], viewer, 403)
       await call('PUT', 'admin/permissions', [], phone, 403)
       await call('PUT', 'admin/permissions', [], admin)
@@ -230,7 +319,26 @@ test(
       await call('POST', 'auth/logout', undefined, phone, 201)
       await call('GET', 'auth/me', undefined, phone, 401)
       await app.close()
+      if (!process.env.KIVO_TEST_PG) {
+        const { DatabaseSync } = await import('node:sqlite')
+        const db = new DatabaseSync(join(dir, process.env.KIVO_SQLITE_PATH))
+        db.prepare('insert into kivo_avatars(account,png) values(?,?)').run(
+          'admin',
+          file.toString('base64'),
+        )
+        db.close()
+      }
       app = await createServer()
+      if (!process.env.KIVO_TEST_PG) {
+        assert.equal(
+          (await call('GET', 'auth/avatar', undefined, desktop)).json().data,
+          file.toString('base64'),
+        )
+        const { DatabaseSync } = await import('node:sqlite')
+        const db = new DatabaseSync(join(dir, process.env.KIVO_SQLITE_PATH), { readOnly: true })
+        assert.equal(db.prepare('select count(*) as n from kivo_avatars').get().n, 0)
+        db.close()
+      }
       assert.equal(
         (await call('GET', 'admin/upload', undefined, admin)).json().data.policy.maxMB,
         1,
@@ -250,10 +358,13 @@ test(
       await call('PUT', 'auth/avatar', { png }, {}, 401)
       await call('PUT', 'auth/avatar', { png: 'AAAA' }, admin, 400)
       await call('PUT', 'auth/avatar', { png }, admin)
+      assert.equal(readdirSync(join(dir, 'uploads/avatars')).length, 1)
+      await call('GET', 'auth/avatar', undefined, phone, 401)
       assert.equal((await call('GET', 'auth/avatar', undefined, viewer)).json().data, null)
       const newPassword = randomBytes(3).toString('hex')
       const update = { currentPassword: password, newPassword }
       const second = await login('desktop')
+      assert.equal((await call('GET', 'auth/avatar', undefined, second)).json().data, png)
       await call('POST', 'auth/password', update, {}, 401)
       await call('POST', 'auth/password', { ...update, currentPassword: 'wrong' }, admin, 403)
       await call('POST', 'auth/password', { ...update, newPassword: password }, admin, 400)
@@ -279,6 +390,7 @@ test(
       const native = { authorization: 'Bearer ' + fresh.json().data.token }
       assert.equal((await call('GET', 'auth/avatar', undefined, native)).json().data, png)
       await call('DELETE', 'auth/avatar', undefined, native)
+      assert.equal(readdirSync(join(dir, 'uploads/avatars')).length, 0)
       assert.equal((await call('GET', 'auth/avatar', undefined, native)).json().data, null)
       const logs = readFileSync(join(dir, 'audit.jsonl'), 'utf8')
       for (const secret of [

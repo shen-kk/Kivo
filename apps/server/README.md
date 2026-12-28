@@ -10,6 +10,16 @@
 - [接口调试](http://localhost:3100/docs) · [OpenAPI](http://localhost:3100/openapi.json) · [健康检查](http://localhost:3100/api/v1/health)
 - `pnpm test:server` 使用临时 SQLite。KIVO_TEST_PG 只能指向全新隔离测试数据库，测试会建表和写入测试数据。
 
+## 多设备与文件存储
+
+多台设备共用一套服务。单机开发默认使用服务端 SQLite。多人部署可使用独立 PostgreSQL，配置 `DATABASE_URL` 和初始管理员密码后运行 `docker compose -f apps/server/compose.yaml -f apps/server/compose.shared.yaml up -d --build`，再通过 HTTPS 反向代理转发 `/api/v1`。这条命令连接已有的 PostgreSQL，旧数据库需要另外迁移。桌面客户端在启动或构建时配置 `KIVO_API_ORIGIN` 为 HTTPS 源地址，默认使用本机回环服务。
+
+升级前停服备份数据库、`KIVO_DATA_DIR` 和另行配置的 `KIVO_UPLOAD_ROOT`。新版首次启动会将旧的数据库内头像写入文件存储，保存引用成功后移除原记录。默认头像存放在上传根目录的 `avatars` 下，文件下载和头像读取仍由 API 校验身份。恢复时数据库和文件需配套还原。
+
+可选用已建好的私有 S3 兼容桶。仅在服务端注入 `KIVO_S3_ENDPOINT`（HTTPS 源地址，本机测试可用 HTTP 回环）、`KIVO_S3_BUCKET`、`KIVO_S3_ACCESS_KEY`、`KIVO_S3_SECRET_KEY`，按提供商设置 `KIVO_S3_REGION`，需要虚拟主机式寻址时设置 `KIVO_S3_PATH_STYLE=false`。启用后新头像和上传对象分别使用 `avatars/`、`uploads/` 前缀。保留本地暂存目录和历史文件，切换配置不会搬迁已落盘文件。更换桶前需复制对象并保留原键。备份计划中应包含存储桶。
+
+账号数据接口由 auth 模块提供，使用会话身份确定归属。app 和 key 各为 1 至 64 位小写字母、数字、点、下划线或短横线，首位为字母或数字。未保存时版本为 0，value 为 null。写入时附上读取到的 owner 和 revision，value 为最多 800000 个 UTF-16 代码单元的字符串或 null，JSON 请求体上限 1 MiB。清空值仍保留版本。遇到 409 请重新读取并合并。桌面网址清单使用 `desktop/sites`。共享订单等数据继续走各自的业务接口和权限校验。
+
 ## 端和权限
 
 写请求加 X-Kivo-Request 请求头，值为 1。POST /api/v1/auth/login 接收 account、password 和 client。admin 和 website 使用 HttpOnly Cookie，desktop、app、weixin 返回 data.token，后续使用 Authorization Bearer 请求头，令牌只存入各端安全存储。会话七天过期。client 是登录时声明的入口，不能证明设备身份。管理接口要求后台会话。权限管理和发送通知仅限管理员。系统日志、系统设置默认仅管理员可见，可分别授权查看。修改上传策略还需系统设置的编辑权限。工作台和个人中心不参与菜单授权。不同会话可单独撤销。业务接口必须额外检查操作和资源归属，前端菜单隐藏不构成授权。
@@ -18,6 +28,7 @@
 | --- | --- |
 | GET /auth/me、GET /auth/sessions | 当前身份、本人有效会话 |
 | GET、PUT、DELETE /auth/avatar | 读取、替换或删除本人头像。PUT 提交 png 字段（Base64 编码的方形 PNG，边长不超过 256 像素） |
+| GET、PUT /auth/data/{app}/{key} | 本人按应用保存的小型数据。GET 返回 owner、revision、value。PUT 提交这三个字段并返回新版本，冲突返回 409 |
 | POST /auth/password | 本人提交 currentPassword 和 newPassword（6 至 256 个字符），成功后所有端重新登录 |
 | DELETE /auth/sessions/{id}、POST /auth/logout | 撤销本人的指定会话、退出当前会话 |
 | GET /permissions、PUT /admin/permissions | 当前角色菜单和管理员配置 |

@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { device } from '@kit/ui/storage'
 import { brand, palette } from '@kit/design'
 export const defaults = {
   mode: 'system',
@@ -37,7 +38,7 @@ export function decode(raw: string) {
 export const usePreferences = defineStore('preferences', {
   state: () => {
     try {
-      return decode(localStorage.getItem('kit.prefs') || '')
+      return decode(device.get('kit.prefs') || '')
     } catch {
       return { ...defaults }
     }

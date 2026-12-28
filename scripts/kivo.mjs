@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, copyFileSync, constants } from 'node:fs'
 import { resolve, join } from 'node:path'
-import { packagesFor, resolveModules } from './modules.mjs'
+import { packagesFor, resolveModules, moduleFiles } from './modules.mjs'
 const [action, name, from] = process.argv.slice(2)
 const read = (file) => JSON.parse(readFileSync(file))
 const save = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
@@ -12,7 +12,7 @@ else if (action === 'add' && name) {
   const file = 'apps/server/package.json',
     pkg = read(file)
   const enabled = resolveModules([...config.server.modules, ...name.split(',')])
-  const files = enabled
+  const files = moduleFiles(enabled)
     .map((id) => 'apps/server/src/' + id + '.ts')
     .filter((path) => !existsSync(path))
   if (files.some((path) => !existsSync(join(root, path))))

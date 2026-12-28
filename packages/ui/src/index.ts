@@ -32,3 +32,6 @@ export { default as SortableList } from './SortableList.vue'
 export { default as ImageCrop } from './ImageCrop.vue'
 export { exportXlsx, importXlsx, type SheetColumn, type SheetRow } from './workbook'
 export const ElephantCompanion = defineAsyncComponent(() => import('./ElephantCompanion.vue'))
+export { default as WelcomeBanner } from './WelcomeBanner.vue'
+export { default as MascotScene } from './MascotScene.vue'
+export type { MascotPose } from './mascotPose'

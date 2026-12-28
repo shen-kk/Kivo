@@ -1,4 +1,4 @@
-import { modules, resolveModules, packagesFor } from './modules.mjs'
+import { modules, resolveModules, packagesFor, moduleFiles } from './modules.mjs'
 export const apps = ['admin', 'website', 'desktop', 'mobile', 'mock', 'docs', 'server']
 export function plan(directory, name, requested = apps, options, { read, save, copy }) {
   const selected = new Set(requested)
@@ -108,6 +108,7 @@ export function plan(directory, name, requested = apps, options, { read, save, c
       'Dockerfile',
       'Dockerfile.dockerignore',
       'compose.yaml',
+      'compose.shared.yaml',
       'logs.mjs',
       'README.md',
       'test.mjs',
@@ -115,7 +116,7 @@ export function plan(directory, name, requested = apps, options, { read, save, c
       'src/core.ts',
       'src/server.ts',
       'src/journal.ts',
-      ...enabled.map((id) => 'src/' + id + '.ts'),
+      ...moduleFiles(enabled).map((id) => 'src/' + id + '.ts'),
     ])
       copy('apps/server/' + f)
     write('apps/server/package.json', manifest)
@@ -153,7 +154,7 @@ export function plan(directory, name, requested = apps, options, { read, save, c
   )
 }
 export function applyBrand(read, save, brand) {
-  const { name, primary, desktopTitle } = brand
+  const { name, primary } = brand
   const update = (file, fn) => {
     const data = read(file)
     fn(data)
@@ -162,7 +163,7 @@ export function applyBrand(read, save, brand) {
   if (brand.apps.includes('desktop'))
     update('apps/desktop/src-tauri/tauri.conf.json', (c) => {
       c.productName = name === '应用模板' ? '桌面应用' : name
-      c.app.windows[0].title = name === '应用模板' ? desktopTitle : name + ' · ' + desktopTitle
+      c.app.windows[0].title = name === '应用模板' ? '工作台' : name + ' · 工作台'
     })
   if (brand.apps.includes('mobile')) {
     update('apps/mobile/manifest.json', (c) => {

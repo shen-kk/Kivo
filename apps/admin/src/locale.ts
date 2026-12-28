@@ -1,8 +1,18 @@
 import { ref, watch } from 'vue'
+import { device } from '@kit/ui/storage'
 const labels: Record<string, string> = {
   首页: 'Home',
   登录会话: 'Sessions',
   当前会话: 'Current',
+  刷新会话: 'Refresh sessions',
+  '如有不认识的设备，请退出该设备并修改密码。':
+    'Sign out any unfamiliar devices and change your password.',
+  显示标签栏: 'Show tab bar',
+  页面动效: 'Page animations',
+  页面水印: 'Page watermark',
+  系统管理员: 'Administrator',
+  普通成员: 'Member',
+  只读访客: 'Viewer',
   管理后台: 'Admin',
   桌面端: 'Desktop',
   移动端: 'Mobile',
@@ -53,6 +63,8 @@ const labels: Record<string, string> = {
   切换全屏: 'Full screen',
   配置外观: 'Appearance',
   登录工作空间: 'Sign in',
+  登录管理后台: 'Sign in to admin',
+  '使用网页后台的账号和密码登录。': 'Use the same account and password as on the web.',
   账号: 'Account',
   密码: 'Password',
   请输入账号: 'Enter account',
@@ -77,9 +89,11 @@ const labels: Record<string, string> = {
 }
 const key = 'kivo.language'
 export const english = ref(false)
-try {
-  english.value = localStorage.getItem(key) === 'en'
-} catch {}
+export function loadLanguage() {
+  try {
+    english.value = device.get(key) === 'en'
+  } catch {}
+}
 watch(
   english,
   (value) => {
@@ -90,7 +104,7 @@ watch(
 export function switchLanguage() {
   english.value = !english.value
   try {
-    localStorage.setItem(key, english.value ? 'en' : 'zh-CN')
+    void device.set(key, english.value ? 'en' : 'zh-CN').catch(() => {})
   } catch {}
 }
 export const t = (text: string) => (english.value ? (labels[text] ?? text) : text)

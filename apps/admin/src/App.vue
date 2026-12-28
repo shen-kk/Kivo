@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { api, connected, hasModule } from './server'
+import { device } from '@kit/ui/storage'
+import { api, connected, embedded, hasModule } from './server'
 import { t, english, switchLanguage } from './locale'
 import {
   provide,
@@ -54,6 +55,33 @@ import { usePreferences } from './preferences'
 const appName = brand.name === '应用模板' ? brand.adminTitle : brand.name
 const Settings = defineAsyncComponent(() => import('./Settings.vue'))
 const prefs = usePreferences()
+if (embedded) {
+  const host = window.parent as Window & {
+    kivoTheme?: {
+      read(): { mode: string; accent: string }
+      update(theme: { mode: string; accent: string }): void
+    }
+  }
+  const theme = host.kivoTheme
+  if (theme) {
+    function receive() {
+      const { mode, accent } = theme!.read()
+      if (prefs.mode !== mode || prefs.primary !== accent) prefs.$patch({ mode, primary: accent })
+    }
+    receive()
+    host.addEventListener('kivo-theme', receive)
+    const detach = () => host.removeEventListener('kivo-theme', receive)
+    window.addEventListener('pagehide', detach, { once: true })
+    onUnmounted(detach)
+    watch(
+      () => [prefs.mode, prefs.primary],
+      ([mode, accent]) => {
+        const current = theme.read()
+        if (mode !== current.mode || accent !== current.accent) theme.update({ mode, accent })
+      },
+    )
+  }
+}
 const assistant = ref<{ notify: (message: string) => boolean }>()
 function saved() {
   const text = '菜单与角色权限已更新'
@@ -64,7 +92,10 @@ function connectionChanged(event: Event) {
   const text = event.type === 'offline' ? '网络连接已断开，请检查网络' : '网络连接已恢复'
   if (!assistant.value?.notify(text)) Toast.info(text)
 }
-prefs.$subscribe((_, v) => localStorage.setItem('kit.prefs', JSON.stringify(v)))
+prefs.$subscribe(
+  (_, v) =>
+    void device.set('kit.prefs', JSON.stringify(v)).catch(() => Toast.error('无法保存本机偏好')),
+)
 watchEffect(() => {
   document.documentElement.dataset.vision = prefs.vision
   document.documentElement.dataset.motion = prefs.animation ? 'on' : 'off'
@@ -106,7 +137,9 @@ const links = computed(() => [
     .map((item) => ({ key: item.key, icon: systemIcons[item.key], title: t(item.title) })),
 ])
 const isList = computed(() => visibleMenus.value.some((p) => '/' + p.key === route.path))
-const tableView = computed(() => isList.value || ['/logs', '/settings'].includes(route.path))
+const dockAssistant = computed(
+  () => isList.value || ['/logs', '/settings', '/profile'].includes(route.path),
+)
 const dock = ref<HTMLElement>()
 const current = computed(
   () => links.value.find((n) => route.path === '/' + n.key) ?? links.value[0],
@@ -328,7 +361,7 @@ const docs =
     >
       <div v-if="mobile" class="scrim" @click="mobile = false"></div>
       <aside>
-        <RouterLink to="/overview" class="brand"
+        <RouterLink v-if="!embedded" to="/overview" class="brand"
           ><Logo /><span>{{ appName }}</span></RouterLink
         >
         <nav aria-label="主导航">
@@ -357,7 +390,7 @@ const docs =
             </div>
           </div>
         </nav>
-        <div v-if="tableView && prefs.companion" ref="dock" class="assistant-dock"></div>
+        <div v-if="dockAssistant && prefs.companion" ref="dock" class="assistant-dock"></div>
         <div class="profile">
           <Popover
             v-model:open="choosing"
@@ -451,7 +484,7 @@ const docs =
                   : current.key === 'access'
                     ? { onSaved: saved }
                     : current.key === 'profile'
-                      ? { onChanged: expire }
+                      ? { onChanged: expire, onSettings: showSettings }
                       : !isList
                         ? {}
                         : {
@@ -464,8 +497,8 @@ const docs =
       </div>
       <ElephantCompanion
         v-if="prefs.companion && route.path !== '/overview' && !mobile"
-        :key="tableView ? 'docked' : 'free'"
-        :dock="tableView ? dock : undefined"
+        :key="dockAssistant ? 'docked' : 'free'"
+        :dock="dockAssistant ? dock : undefined"
         ref="assistant"
         v-model:walking="prefs.walking"
         @close="prefs.companion = false"

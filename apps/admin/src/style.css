@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import '@kit/design/theme.css';
 @source "../../../packages/pro/src";
+@source "./";
 .shell {
   display: flex;
   flex-direction: column;

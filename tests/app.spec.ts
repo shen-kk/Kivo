@@ -87,16 +87,25 @@ test('窄屏导航和列设置', async ({ page }) => {
   await expect(page.locator('.vxe-header--column').getByText('金额')).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
-test('桌面只有系统设置，主题和偏好保存后可恢复', async ({ page }) => {
+test('桌面从工作台进入系统设置，主题和偏好保存后可恢复', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 450 })
   await page.goto('http://localhost:1420')
+  const settings = page.getByRole('button', { name: '系统设置', exact: true })
+  await expect(page.getByRole('main', { name: '工作台' })).toBeVisible()
+  await settings.click()
   await expect(page.getByRole('heading', { name: '系统设置' })).toBeVisible()
+  const external = page.getByRole('button', { name: '外部浏览器', exact: true })
+  const internal = page.getByRole('button', { name: '内置浏览器', exact: true })
+  await expect(external).toHaveAttribute('aria-pressed', 'true')
+  await internal.click()
   await page.getByRole('button', { name: '深色', exact: true }).click()
   await page.getByRole('button', { name: '#7452d8' }).click()
   await page.getByRole('switch', { name: '紧凑布局' }).click()
   await page.reload()
+  await settings.click()
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark')
   await expect(page.locator('main')).toHaveClass(/compact/)
+  await expect(internal).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: '#7452d8' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -104,12 +113,141 @@ test('桌面只有系统设置，主题和偏好保存后可恢复', async ({ pa
   await page.getByText('恢复默认', { exact: true }).click()
   await page.getByText('确认恢复').click()
   await page.reload()
+  await settings.click()
   await expect(page.getByRole('button', { name: '跟随系统' })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
   await expect(page.locator('main')).not.toHaveClass(/compact/)
+  await expect(external).toHaveAttribute('aria-pressed', 'true')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(680)
+})
+test('桌面宽屏预览跟随外观和文字设置，窄屏保留助手入口', async ({ page }) => {
+  await page.goto('http://localhost:1420')
+  await page.getByRole('button', { name: '系统设置', exact: true }).click()
+  const preview = page.getByRole('region', { name: '实时预览' })
+  await page.getByRole('button', { name: '深色', exact: true }).click()
+  await page.getByRole('button', { name: '#7452d8' }).click()
+  await page.getByRole('switch', { name: '放大文字' }).click()
+  await page.getByRole('switch', { name: '紧凑布局' }).click()
+  for (const text of ['深色外观', '#7452D8', '16 px', '紧凑间距'])
+    await expect(preview).toContainText(text)
+  await page.getByRole('switch', { name: '显示说明' }).click()
+  await expect(preview).not.toContainText('紧凑间距')
+  await page.setViewportSize({ width: 680, height: 450 })
+  await expect(preview).toBeHidden()
+  await page
+    .locator('main')
+    .getByRole('button', { name: /小象助手/ })
+    .click()
+  await expect(page.getByRole('heading', { name: '助手偏好' })).toBeVisible()
+  expect(await page.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+test('桌面独立应用共用账号，按需登录，退出后清除受保护页面', async ({ page }) => {
+  const apps = ['便签', '财务', '仓库'].map((name, index) => ({
+    id: 'demo-' + index,
+    name,
+    version: '1.0.0',
+    preload: index === 1,
+    keepAlive: true,
+    desktopLogin: index !== 0,
+  }))
+  let signedIn = false
+  let logins = 0
+  await page.route(/\/src\/localApps\.ts(\?|$)/, (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: 'export const localApps = ' + JSON.stringify(apps),
+    }),
+  )
+  await page.route('**/local/demo-*/index.html*', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<p></p><script src="../sdk.js"></script><script>document.querySelector("p").textContent=localApp.account() || "guest";localApp.ready()</script>',
+    }),
+  )
+  await page.route('**/api/v1/**', async (route) => {
+    const url = route.request().url()
+    if (signedIn && url.endsWith('auth/data/desktop/sites'))
+      return route.fulfill({ json: { data: { owner: 'member', revision: 0, value: null } } })
+    if (url.endsWith('auth/login')) {
+      logins++
+      signedIn = true
+    }
+    if (url.endsWith('auth/logout')) {
+      signedIn = false
+      return route.fulfill({ json: { data: true } })
+    }
+    await route.fulfill(
+      signedIn
+        ? { json: { data: { id: 'member', client: 'admin', role: 'viewer' } } }
+        : { status: 401, json: {} },
+    )
+  })
+  await page.goto('http://localhost:1420')
+  async function open(name: string) {
+    const home = page.getByRole('button', { name: '返回工作台' })
+    if (await home.isVisible()) await home.click()
+    if (name !== '主应用') await page.getByRole('button', { name, exact: true }).click()
+  }
+  await open('便签')
+  await expect(page.frameLocator('iframe[title="便签"]').locator('p')).toHaveText('guest')
+  const memo = page.frameLocator('iframe[title="便签"]').locator('p')
+  await memo.evaluate(async () => {
+    const sdk = (window as any).localApp
+    await sdk.write('访客草稿')
+    await sdk.storage('device').set('layout', 'grid')
+  })
+  await page
+    .frameLocator('iframe[title="便签"]')
+    .locator('p')
+    .evaluate(() => {
+      ;(window as any).localApp.setTheme({ mode: 'dark', accent: '#7452d8' })
+    })
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark')
+  await expect(page.frameLocator('iframe[title="便签"]').locator('html')).toHaveAttribute(
+    'data-mode',
+    'dark',
+  )
+  await open('主应用')
+  await page.getByRole('button', { name: '浅色', exact: true }).click()
+  await expect(page.frameLocator('iframe[title="便签"]').locator('html')).toHaveAttribute(
+    'data-mode',
+    'light',
+  )
+  await open('财务')
+  const login = page.frameLocator('.admin-frame')
+  await expect(login.getByRole('heading', { name: '登录财务' })).toBeVisible()
+  await expect(page.locator('iframe[title="财务"]')).toHaveCount(0)
+  await login.locator('#account').fill('member')
+  await login.locator('#password').fill('browser-test')
+  await login.locator('#password').press('Enter')
+  await expect(page.frameLocator('iframe[title="财务"]').locator('p')).toHaveText('member')
+  await open('便签')
+  await expect(memo).toHaveText('member')
+  expect(
+    await memo.evaluate(async () => {
+      const sdk = (window as any).localApp
+      const draft = sdk.read()
+      await sdk.write('个人草稿')
+      await sdk.storage('personal').set('filter', 'last')
+      return [
+        draft,
+        (await sdk.storage('device').get('layout')).value,
+        (await sdk.storage('personal').get('filter')).value,
+      ]
+    }),
+  ).toEqual(['', 'grid', 'last'])
+  await open('仓库')
+  await expect(page.frameLocator('iframe[title="仓库"]').locator('p')).toHaveText('member')
+  expect(logins).toBe(1)
+  await open('退出登录')
+  await expect(page.locator('iframe')).toHaveCount(0)
+  await open('便签')
+  await expect(memo).toHaveText('guest')
+  expect(await memo.evaluate(() => (window as any).localApp.read())).toBe('访客草稿')
+  await open('财务')
+  await expect(login.locator('#account')).toBeVisible()
 })
 test('Mock 契约支持增查删', async ({ request }) => {
   const url = 'http://localhost:3001/api/users'
