@@ -19,6 +19,7 @@ import { join, basename } from 'node:path'
 import type { FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { client, body, signed, checkPage, type Feature, type Req, type Actor } from './core.js'
+import { dictionaries } from './dictionaries.js'
 import { objects } from './objects.js'
 import { personal } from './personal.js'
 
@@ -298,5 +299,5 @@ export const setup: Feature = async (ctx) => {
       return ctx.journal.list(kind, req.query)
     }
   }
-  return [Auth, Operations, await personal(ctx)]
+  return [Auth, Operations, await personal(ctx), await dictionaries(ctx)]
 }

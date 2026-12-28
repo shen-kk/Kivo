@@ -16,6 +16,7 @@
 |`label`|string|标签、占位文字和校验提示的来源|
 |`type`|name、email、money、status、date|默认文本。列表编辑器过滤只读 date 字段|
 |`options`|string[]|提供时使用下拉框，值须在选项内|
+|`dictionary`|string|按[字典编码](../lists#使用业务字典)加载下拉选项，例如 `order_source`。与 options 互斥，绑定字符串 value，显示 label。编辑旧记录时传 original 保留未改动的停用值|
 |`searchable`|boolean|是否在列表的展开搜索区显示|
 |`min`|number|表格最小列宽，单位为 px|
 

@@ -71,7 +71,14 @@ async function submit() {
     @cancel="emit('close')"
     @ok="submit"
   >
-    <SchemaForm ref="form" v-model="draft" :fields="editable" :disabled="saving" @submit="submit" />
+    <SchemaForm
+      ref="form"
+      v-model="draft"
+      :fields="editable"
+      :original="row"
+      :disabled="saving"
+      @submit="submit"
+    />
     <div v-if="message" role="alert" class="kit-error">{{ message }}</div>
   </Modal>
 </template>

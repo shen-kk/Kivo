@@ -440,6 +440,71 @@ for (const [key, entity, field] of [
       .toBe(11)
   })
 }
+test('字典字段共用一次读取，列表和详情显示名称，编辑与筛选使用稳定值', async ({ page }) => {
+  await page.route(/\/test-fixtures\/users\.ts(\?|$)/, async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace(/options:\s*roles\b/, 'dictionary: "job_role"')
+    await route.fulfill({ response, body })
+  })
+  let reads = 0
+  await page.route('**/api/v1/auth/dictionaries/job_role', (route) => {
+    reads++
+    return route.fulfill({
+      json: {
+        data: [
+          { value: 'writer', label: '撰稿人', enabled: true, tone: 'primary' },
+          { value: 'reader', label: '读者', enabled: true, tone: 'default' },
+          { value: 'retired', label: '旧岗位', enabled: false, tone: 'default' },
+        ],
+      },
+    })
+  })
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'kit.demo.users',
+      JSON.stringify([
+        {
+          id: '1',
+          role: 'retired',
+          name: '小梁',
+          email: 'liang@example.org',
+          status: '正常',
+          department: '产品研发部',
+          date: '2026-01-02',
+        },
+      ]),
+    ),
+  )
+  await page.goto('/users')
+  await expect(page.locator('.sheet').getByText('旧岗位').first()).toBeVisible()
+  await page.getByTitle('查看用户详情').first().click()
+  await expect(page.locator('.ant-drawer dd').getByText('旧岗位')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '编辑', exact: true }).first().click()
+  const modal = page.getByRole('dialog')
+  await expect(modal.getByText('旧岗位（已停用）')).toBeVisible()
+  await modal.locator('.kit-field').filter({ hasText: '角色' }).locator('.ant-select').click()
+  await modal.getByRole('combobox', { name: /角色/ }).fill('WRIT')
+  await expect(page.locator('.ant-select-dropdown:visible')).not.toContainText('读者')
+  await page.locator('.ant-select-item-option').getByText('撰稿人').click()
+  await modal.getByRole('button', { name: '保存' }).click()
+  await expect(modal).toBeHidden()
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('kit.demo.users')!)[0].role),
+  ).toBe('writer')
+  await expect(page.locator('.sheet').getByText('撰稿人').first()).toBeVisible()
+  await page.getByRole('button', { name: '展开', exact: true }).click()
+  await page.locator('.search-field').filter({ hasText: '角色' }).locator('.ant-select').click()
+  const menu = page.locator('.ant-select-dropdown:visible')
+  await expect(menu).not.toContainText('旧岗位')
+  await page.getByRole('search').getByRole('combobox', { name: /角色/ }).fill('撰稿')
+  await expect(menu).not.toContainText('读者')
+  await menu.getByText('撰稿人').click()
+  await page.getByRole('button', { name: '查询', exact: true }).click()
+  await expect(page.locator('.sheet footer')).toContainText('共 1 条记录')
+  expect(reads).toBe(1)
+})
+
 test('展开查询，收起仍保留条件，重置清空条件', async ({ page, request }) => {
   await page.goto('/orders')
   await page.getByRole('button', { name: '展开', exact: true }).click()

@@ -31,11 +31,25 @@ test('裁剪后的后台仍可生成并检查商品页，支持自定义数据�
   }
 })
 
+test('字典字段仅用于普通选择列且编码有效', () => {
+  const schema = { key: 'shop', title: '商品管理', entity: '商品', statuses: ['正常'] }
+  const basic = [
+    { key: 'name', label: '名称' },
+    { key: 'status', label: '状态' },
+  ]
+  const choice = { key: 'source', label: '来源', dictionary: 'order_source', searchable: true }
+  const build = (field) => defineListPage({ ...schema, fields: [...basic, field] })
+  assert.deepEqual(build(choice).fields[2], choice)
+  for (const change of [{ options: ['选项'] }, { dictionary: '../invalid' }, { type: 'money' }])
+    assert.throws(() => build({ ...choice, ...change }), /字典字段/)
+})
+
 test('标准列表拒绝手写模板、直接引用组件或样式、隐式执行渲染代码和路由冲突', () => {
   const file = 'users.ts'
   const code = readFileSync('apps/admin/test-fixtures/users.ts', 'utf8')
   assert.throws(() => checkView('users.vue', '<template><table /></template>'), /仅接收/)
   assert.throws(() => checkView('overview.ts', code), /保留/)
+  assert.throws(() => checkView('dictionaries.ts', code), /保留/)
   assert.throws(() => checkView('orders.ts', code), /文件名/)
   for (const invalid of [
     "import { Table } from 'ant-design-vue'",

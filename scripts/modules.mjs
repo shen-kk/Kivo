@@ -7,7 +7,7 @@ const dependencies = {
   notification: [],
 }
 export function moduleFiles(enabled) {
-  return [...enabled, ...(enabled.includes('auth') ? ['personal', 'objects'] : [])]
+  return [...enabled, ...(enabled.includes('auth') ? ['personal', 'objects', 'dictionaries'] : [])]
 }
 export function resolveModules(requested) {
   const set = new Set(requested)

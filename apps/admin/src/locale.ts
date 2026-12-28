@@ -2,6 +2,7 @@ import { ref, watch } from 'vue'
 import { device } from '@kit/ui/storage'
 const labels: Record<string, string> = {
   首页: 'Home',
+  字典管理: 'Dictionaries',
   登录会话: 'Sessions',
   当前会话: 'Current',
   刷新会话: 'Refresh sessions',

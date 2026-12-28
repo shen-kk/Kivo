@@ -33,8 +33,22 @@ import './list.css'
 const props = defineProps<{ schema: ListSchema; compact: boolean }>()
 const emit = defineEmits<{ density: [] }>()
 const schema = props.schema
-const { state, data, busy, query, filters, error, search, reset, paginate, refresh, save, remove } =
-  useList(schema, import.meta.env.VITE_API_BASE || '')
+const {
+  dictionaries,
+  state,
+  data,
+  busy,
+  query,
+  filters,
+  error,
+  search,
+  reset,
+  paginate,
+  refresh,
+  save,
+  remove,
+} = useList(schema, import.meta.env.VITE_API_BASE || '')
+const { find: lookup, failed } = dictionaries
 const { showSearch, expanded } = toRefs(state)
 const { hidden, configurable, columns, exportColumns, toggle, move, restore } = useColumns(schema)
 const Details = defineAsyncComponent(() => import('./RecordDetails.vue'))
@@ -131,6 +145,10 @@ function searchByStatus(i: number) {
     :class="{ expanded: full }"
     @keydown.esc="!dialog && (full = false)"
   >
+    <div v-if="failed.length" role="alert" class="kit-error">
+      未能加载字典 {{ failed.join('、') }}
+      <Button size="small" @click="dictionaries.reload">重试</Button>
+    </div>
     <ListSearch
       v-show="showSearch"
       v-model:expanded="expanded"
@@ -311,6 +329,11 @@ function searchByStatus(i: number) {
                   >¥{{
                     Number(row[field.key]).toLocaleString('zh-CN', { minimumFractionDigits: 2 })
                   }}</span
+                >
+                <span
+                  v-else-if="field.dictionary"
+                  :class="'dict-' + lookup(field, row[field.key])?.tone"
+                  >{{ lookup(field, row[field.key])?.label ?? row[field.key] }}</span
                 >
                 <span v-else :class="{ date: field.type === 'date' }">{{ row[field.key] }}</span>
               </template>

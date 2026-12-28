@@ -2,7 +2,8 @@ import { connected, embedded, loginTarget } from './server'
 import { initDevice } from '@kit/ui/storage'
 import { loadLanguage } from './locale'
 import { syncIdentity } from './access'
-import { tablePolicy } from '@kit/pro'
+import { tablePolicy, dictionaryLoader } from '@kit/pro'
+import { loadDictionary } from './api/dictionaries'
 import { plugins } from './plugins'
 import { setIdentity, profiles, identity, permitted, landing, allowed } from './access'
 import { createApp } from 'vue'
@@ -14,6 +15,7 @@ import './style.css'
 await initDevice()
 loadLanguage()
 const routes = [
+  ...(connected ? [{ path: '/dictionaries', component: () => import('./Dictionaries.vue') }] : []),
   ...(connected
     ? ['logs', 'settings'].map((key) => ({
         path: '/' + key,
@@ -63,4 +65,6 @@ router.beforeEach((to) => {
   return true
 })
 const app = createApp(App).provide(tablePolicy, { plugins, allowed }).use(createPinia()).use(router)
+if (connected || import.meta.env.MODE === 'list-tests')
+  app.provide(dictionaryLoader, loadDictionary)
 app.mount('#app')

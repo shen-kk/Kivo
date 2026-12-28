@@ -17,6 +17,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   SlidersHorizontal,
   ScrollText,
+  BookOpen,
   LayoutDashboard,
   ShieldCheck,
   UserRound,
@@ -120,6 +121,7 @@ const route = useRoute(),
 const profile = computed(() => identity.value ?? profiles[0])
 const systemIcons: Record<string, typeof ShieldCheck> = {
   access: ShieldCheck,
+  dictionaries: BookOpen,
   logs: ScrollText,
   settings: SlidersHorizontal,
 }
@@ -138,7 +140,7 @@ const links = computed(() => [
 ])
 const isList = computed(() => visibleMenus.value.some((p) => '/' + p.key === route.path))
 const dockAssistant = computed(
-  () => isList.value || ['/logs', '/settings', '/profile'].includes(route.path),
+  () => isList.value || ['/logs', '/settings', '/profile', '/dictionaries'].includes(route.path),
 )
 const dock = ref<HTMLElement>()
 const current = computed(

@@ -54,6 +54,13 @@ export async function api<T>(path: string, method = 'GET', data?: unknown): Prom
     window.dispatchEvent(new Event('kivo-expired'))
   if (path === 'auth/password' && response.status === 403) throw Error('当前密码错误')
   if (response.status === 429) throw Error('操作过于频繁，请稍后重试')
+  if (path.startsWith('admin/dictionaries') && !response.ok) {
+    if (response.status === 403) throw Error('没有此操作的权限，请联系管理员')
+    if ([400, 404, 409].includes(response.status)) {
+      const result = await response.json().catch(() => null)
+      if (typeof result?.message === 'string') throw Error(result.message)
+    }
+  }
   if (!response.ok)
     throw new Error(response.status === 401 ? '账号或密码错误' : '服务请求失败，请稍后重试')
   return (await response.json()).data

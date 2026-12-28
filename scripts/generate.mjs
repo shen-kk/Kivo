@@ -4,9 +4,17 @@ import path from 'node:path'
 export function generate(key, entity, root = process.cwd()) {
   if (
     !/^[a-z][a-z0-9-]*$/.test(key || '') ||
-    ['settings', 'logs', 'profile', 'overview', 'login', 'access', 'users', 'orders'].includes(
-      key,
-    ) ||
+    [
+      'settings',
+      'logs',
+      'profile',
+      'overview',
+      'login',
+      'access',
+      'dictionaries',
+      'users',
+      'orders',
+    ].includes(key) ||
     key.startsWith('demo-') ||
     !entity?.trim()
   )

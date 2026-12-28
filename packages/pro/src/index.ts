@@ -1,11 +1,30 @@
 import type { Item, Source, Query } from '@kit/data'
 import type { Component, InjectionKey } from 'vue'
 
+export type DictionaryOption = {
+  label: string
+  value: string
+  enabled: boolean
+  tone: 'default' | 'primary' | 'good' | 'warn' | 'bad'
+}
+export function matchDictionaryOption(
+  input: string,
+  option?: { label?: unknown; value?: unknown },
+) {
+  const term = input.trim().toLowerCase()
+  return [option?.label, option?.value].some(
+    (field) => typeof field === 'string' && field.toLowerCase().includes(term),
+  )
+}
+export const dictionaryLoader: InjectionKey<(code: string) => Promise<DictionaryOption[]>> =
+  Symbol('dictionaryLoader')
+
 export type Field = {
   key: string
   label: string
   type?: 'name' | 'status' | 'date' | 'money' | 'email'
   options?: string[]
+  dictionary?: string
   min?: number
   searchable?: boolean
 }
@@ -21,6 +40,16 @@ export interface ListSchema {
 export function defineListPage(config: ListSchema): ListSchema {
   const { fields, statuses, key } = config
   const keys = new Set(fields.map((f) => f.key))
+  for (const f of fields) {
+    if (
+      f.dictionary !== undefined &&
+      (!/^[a-z][a-z0-9_-]{0,63}$/.test(f.dictionary) ||
+        f.options ||
+        f.type ||
+        ['name', 'status', config.record?.titleKey].includes(f.key))
+    )
+      throw Error(key + ' 的字典字段需使用有效编码的普通选择列，不能与静态选项或特殊列混用')
+  }
   if (keys.size !== fields.length || !keys.has('name') || !keys.has('status') || keys.has('id'))
     throw new Error(key + ' 需要唯一的列名及 name 和 status 列，id 为记录标识')
   if (

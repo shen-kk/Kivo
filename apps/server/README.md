@@ -20,6 +20,14 @@
 
 账号数据接口由 auth 模块提供，使用会话身份确定归属。app 和 key 各为 1 至 64 位小写字母、数字、点、下划线或短横线，首位为字母或数字。未保存时版本为 0，value 为 null。写入时附上读取到的 owner 和 revision，value 为最多 800000 个 UTF-16 代码单元的字符串或 null，JSON 请求体上限 1 MiB。清空值仍保留版本。遇到 409 请重新读取并合并。桌面网址清单使用 `desktop/sites`。共享订单等数据继续走各自的业务接口和权限校验。
 
+## 业务字典
+
+启用 auth 后自动创建 `kivo_dictionaries` 表，支持 SQLite 和 PostgreSQL。管理接口只接受后台会话，默认仅管理员可用。permission 模块可按 `dictionaries` 菜单分别授予查看、新增、编辑和删除权限。所有已登录客户端可按编码读取选项，选项中不要放敏感数据。
+
+字典包含 code、name、note、items。编码为小写字母开头的 1 至 64 位小写字母、数字、下划线或短横线，名称最多 48 字，备注最多 160 字。items 为最多 500 项的有序数组，单项示例为 `{"value":"web","label":"网站","enabled":true,"tone":"primary"}`。名称和值各不重复，最多 64 位，值以字母或数字开头，可包含点、下划线和短横线。tone 可取 default、primary、good、warn、bad。
+
+新增业务记录或更改选项值时，在校验业务权限后调用 `await requireDictionaryValue(ctx, 'order_source', input.source)`，由 `apps/server/src/dictionaries.ts` 导出。旧值未变时可保留历史记录。已有选项优先停用。修改选项值相当于删除旧项再新增，需同时具备两项权限。更新、删除需携带最近读取的 revision，遇到 409 应重新读取再合并。
+
 ## 端和权限
 
 写请求加 X-Kivo-Request 请求头，值为 1。POST /api/v1/auth/login 接收 account、password 和 client。admin 和 website 使用 HttpOnly Cookie，desktop、app、weixin 返回 data.token，后续使用 Authorization Bearer 请求头，令牌只存入各端安全存储。会话七天过期。client 是登录时声明的入口，不能证明设备身份。管理接口要求后台会话。权限管理和发送通知仅限管理员。系统日志、系统设置默认仅管理员可见，可分别授权查看。修改上传策略还需系统设置的编辑权限。工作台和个人中心不参与菜单授权。不同会话可单独撤销。业务接口必须额外检查操作和资源归属，前端菜单隐藏不构成授权。
@@ -32,6 +40,10 @@
 | POST /auth/password | 本人提交 currentPassword 和 newPassword（6 至 256 个字符），成功后所有端重新登录 |
 | DELETE /auth/sessions/{id}、POST /auth/logout | 撤销本人的指定会话、退出当前会话 |
 | GET /permissions、PUT /admin/permissions | 当前角色菜单和管理员配置 |
+| GET /auth/dictionaries/{code} | 读取有序选项，含停用项，供登录用户回显历史记录 |
+| GET、POST /admin/dictionaries | 读取目录或创建字典。创建时提交 code、name、note 和 items |
+| GET、PUT /admin/dictionaries/{code} | 读取或更新字典。更新提交 name、note、完整 items 和 revision，返回新版详情 |
+| DELETE /admin/dictionaries/{code}?revision=... | 删除指定版本的空字典 |
 | GET /admin/database | 当前数据库类型、版本、名称和查询耗时。SQLite 显示实际文件路径，PostgreSQL 显示主机、端口、账号、连接方式、连接池上限及可用的服务端 IP，不返回密码和连接串 |
 | GET /admin/logs/{kind} | access 或 audit，最近 7 天。page 从 1 开始，size 可选 10、20、50、100。client、q、errors=1 用于筛选，翻页传回首屏 before（毫秒时间戳）。返回 items、total、errorCount、page、size、before |
 | GET、PUT /admin/upload | GET 额外返回拥有系统设置查看权限的用户可见的 storageRoot（含末尾分隔符）与 separator。获取或保存通用文件上传策略，包含 directory、enabled、maxMB、types（预设 MIME）、extensions（不含前导点的扩展名数组）和 allowAll（默认 false） |

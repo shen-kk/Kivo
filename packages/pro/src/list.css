@@ -1,3 +1,15 @@
+.list-frame .dict-primary {
+  color: var(--primary);
+}
+.list-frame .dict-good {
+  color: var(--good);
+}
+.list-frame .dict-warn {
+  color: var(--warn);
+}
+.list-frame .dict-bad {
+  color: var(--bad);
+}
 .list-frame {
   display: flex;
   flex-direction: column;

@@ -30,6 +30,7 @@ export function defaultMenus(): MenuEntry[] {
   const system: MenuEntry[] = []
   for (const [key, title] of Object.entries({
     access: '菜单与权限',
+    dictionaries: '字典管理',
     logs: '系统日志',
     settings: '系统设置',
   })) {
@@ -51,9 +52,11 @@ export function defaultMenus(): MenuEntry[] {
     }))
     .concat(system)
 }
-export const isSystem = (key: string) => ['access', 'logs', 'settings'].includes(key)
+export const isSystem = (key: string) =>
+  ['access', 'dictionaries', 'logs', 'settings'].includes(key)
 export function actionsFor(key: string) {
   if (key === 'access') return []
+  if (key === 'dictionaries') return operations.filter((op) => op.key !== 'export')
   if (!isSystem(key)) return operations
   return operations.filter((op) => op.key === 'view' || (key === 'settings' && op.key === 'edit'))
 }
@@ -147,8 +150,8 @@ export function permitted(path: string) {
   if (!identity.value) return false
   if (path === '/profile') return connected
   if (path === '/overview') return true
-  if (path === '/logs' || path === '/settings') return connected && allowed(path.slice(1), 'view')
   if (path === '/access') return admin.value && (!connected || hasModule('permission'))
+  if (isSystem(path.slice(1))) return connected && allowed(path.slice(1), 'view')
   return visibleMenus.value.some((menu) => '/' + menu.key === path)
 }
 export function landing() {

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import {
   ShieldCheck,
   ScrollText,
+  BookOpen,
   SlidersHorizontal,
   ArrowDown,
   ArrowUp,
@@ -42,6 +43,7 @@ const saveError = ref(false)
 const reset = ref(false)
 const icons: Record<string, typeof Table2> = {
   access: ShieldCheck,
+  dictionaries: BookOpen,
   logs: ScrollText,
   settings: SlidersHorizontal,
 }

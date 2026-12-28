@@ -4,10 +4,12 @@ import { ChevronLeft, ChevronRight, Copy } from '@lucide/vue'
 import { Button, Drawer, Toast } from '@kit/ui'
 import type { Item } from '@kit/data'
 import type { ListSchema } from './index'
+import { useDictionaries } from './useDictionaries'
 const props = defineProps<{ schema: ListSchema; rows: Item[]; editable: boolean }>()
 const index = defineModel<number>({ required: true })
 const emit = defineEmits<{ edit: [item: Item] }>()
 const record = computed(() => props.rows[index.value])
+const { find } = useDictionaries(() => props.schema.fields)
 async function copyId() {
   try {
     await navigator.clipboard.writeText(record.value.id)
@@ -26,8 +28,7 @@ async function copyId() {
     @close="index = -1"
   >
     <div class="detail-heading">
-      <strong>{{ record.name }}</strong
-      ><button type="button" title="复制记录 ID" @click="copyId">
+      <strong>{{ record.name }}</strong><button type="button" title="复制记录 ID" @click="copyId">
         ID {{ record.id }} <Copy :size="14" />
       </button>
     </div>
@@ -39,7 +40,7 @@ async function copyId() {
             field.type === 'money'
               ? '¥' +
                 Number(record[field.key]).toLocaleString('zh-CN', { minimumFractionDigits: 2 })
-              : record[field.key] || '—'
+              : find(field, record[field.key])?.label || record[field.key] || '—'
           }}
         </dd>
       </template>

@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { nextTick, reactive, useId, computed, watch } from 'vue'
 import { Input, Select } from '@kit/ui'
-import type { Field } from './index'
+import { matchDictionaryOption, type Field } from './index'
+import { useDictionaries } from './useDictionaries'
 export type FormField = Field & {
   visibleWhen?: { key: string; equals: string }
   optional?: boolean
 }
-const props = defineProps<{ fields: FormField[]; disabled?: boolean }>()
+const props = defineProps<{
+  fields: FormField[]
+  disabled?: boolean
+  original?: Record<string, string>
+}>()
+const { choices, find, failed, loading, reload } = useDictionaries(() => props.fields)
 const model = defineModel<Record<string, string>>({ required: true })
 const emit = defineEmits<{ submit: [] }>()
 const errors = reactive<Record<string, string>>({})
@@ -26,7 +32,9 @@ const id = (f: Field) => prefix + '-' + f.key
 function message(f: FormField, raw: string) {
   const value = raw.trim()
   if (!value && f.optional) return ''
-  if (!value) return (f.options ? '请选择' : '请输入') + f.label
+  if (!value) return (f.options || f.dictionary ? '请选择' : '请输入') + f.label
+  if (f.dictionary && props.original?.[f.key] !== value && !find(f, value)?.enabled)
+    return '请重新选择' + f.label
   if (f.options && !f.options.includes(value)) return '请重新选择' + f.label
   if (f.type === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) return '请输入有效的邮箱地址'
   if (f.type === 'money' && !/^\d+(\.\d{1,2})?$/.test(value)) return '请输入非负金额，最多两位小数'
@@ -57,20 +65,27 @@ defineExpose({ validate, values })
 </script>
 <template>
   <form class="edit-fields" novalidate @submit.prevent="submit">
+    <div v-if="failed.length" role="alert" class="kit-error">
+      字典 {{ failed.join('、') }} 加载失败 <button type="button" @click="reload">重试</button>
+    </div>
     <div v-for="f in visible" :key="f.key" class="kit-field">
       <label :for="id(f)"><span v-if="!f.optional" aria-hidden="true">*</span>{{ f.label }}</label>
       <div>
         <Select
-          v-if="f.options"
+          v-if="f.options || f.dictionary"
           :id="id(f)"
-          :value="model[f.key]"
-          :disabled="disabled"
+          :value="model[f.key] || undefined"
+          :disabled="disabled || (!!f.dictionary && (loading || failed.includes(f.dictionary)))"
+          :loading="!!f.dictionary && loading"
+          :show-search="!!f.dictionary"
+          :allow-clear="!!f.dictionary && !!f.optional"
+          :filter-option="f.dictionary ? matchDictionaryOption : undefined"
           :status="errors[f.key] ? 'error' : undefined"
           :aria-invalid="!!errors[f.key]"
           :aria-required="!f.optional"
           :aria-describedby="id(f) + '-error'"
           :placeholder="'请选择' + f.label"
-          :options="f.options.map((value) => ({ label: value, value }))"
+          :options="choices(f, model[f.key])"
           @update:value="update(f, String($event ?? ''))"
           @blur="check(f)"
         />

@@ -18,7 +18,19 @@ pnpm generate:page products 商品
 
 例如商品只有两种状态时，在生成的商品配置中设置 `const statuses = ['在售', '下架']`。状态页签会显示商品总数、在售和下架。远程数据源的 `counts` 第一项为总数，后续各项与状态顺序一致。
 
-页面仅放静态配置和具名常量。可从 `@kit/data` 引用字典，或从 `../api/products` 引用已实现的 `Source` 实例。直接引入 UI 和样式、动态加载模块或内联渲染函数都会被 `pnpm check` 拦截。默认首页为工作台。
+页面仅放静态配置和具名常量。可从 `@kit/data` 引用固定选项，或从 `../api/products` 引用已实现的 `Source` 实例。直接引入 UI 和样式、动态加载模块或内联渲染函数都会被 `pnpm check` 拦截。默认首页为工作台。
+
+## 使用业务字典
+
+在目标环境的[字典管理](./admin#字典管理)创建「订单来源」，编码为 `order_source`，批量录入 `web 网站` 和 `app 移动端` 两行。在 `fields` 中加入以下配置即可。
+
+```ts
+{ key: 'source', label: '订单来源', dictionary: 'order_source', searchable: true }
+```
+
+记录保存 `{ source: 'web' }`，列表、详情显示「网站」。下拉框可按名称或值搜索，查询条件使用 `criteria.source` 的原值，业务接口按值精确过滤。列表、查询和编辑器共用一次加载结果，重新进入页面读取最新字典。新建或修改时只允许选用启用项，原有停用值可保留。未知值原样显示。
+
+仅用于普通选择字段，不能与 `options`、特殊列类型或组合标题字段混用。固定状态页签沿用 `statuses`。无后端的示例可用静态选项。自定义页面可从 `apps/admin/src/api/dictionaries.ts` 调用 `loadDictionary('order_source')`，下拉选项按 `enabled` 过滤，历史名称从完整结果查找。
 
 ## 应该在哪里改
 

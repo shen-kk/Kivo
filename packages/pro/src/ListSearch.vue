@@ -2,7 +2,8 @@
 import { computed, useId } from 'vue'
 import { ChevronDown, RotateCcw, Search } from '@lucide/vue'
 import { Button, Input, Select } from '@kit/ui'
-import type { ListSchema } from './index'
+import { matchDictionaryOption, type ListSchema } from './index'
+import { useDictionaries } from './useDictionaries'
 const props = defineProps<{
   schema: ListSchema
   filters: { q: string; status: string; criteria: Record<string, string> }
@@ -15,6 +16,7 @@ const count = computed(
   () => extra.value.filter((f) => props.filters.criteria[f.key]?.trim()).length,
 )
 const options = (values: string[]) => values.map((value) => ({ label: value, value }))
+const { choices } = useDictionaries(() => props.schema.fields)
 </script>
 <template>
   <div class="filterbar">
@@ -42,10 +44,15 @@ const options = (values: string[]) => values.map((value) => ({ label: value, val
         <div class="search-field" v-for="f in extra" :key="f.key">
           <label :for="id + '-extra-' + f.key">{{ f.label }}</label>
           <Select
-            v-if="f.options"
+            v-if="f.options || f.dictionary"
             :id="id + '-extra-' + f.key"
             :value="filters.criteria[f.key] || ''"
-            :options="[{ value: '', label: '全部' + f.label }, ...options(f.options)]"
+            :show-search="!!f.dictionary"
+            :filter-option="f.dictionary ? matchDictionaryOption : undefined"
+            :options="[
+              { value: '', label: '全部' + f.label },
+              ...choices(f, filters.criteria[f.key]),
+            ]"
             @update:value="filters.criteria[f.key] = String($event ?? '')"
           />
           <Input

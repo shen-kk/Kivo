@@ -29,6 +29,29 @@ process.env.DATABASE_URL =
   process.env.KIVO_TEST_PG || 'postgres://reader:private-test@db.example:5433/kivo?secret=hidden'
 test.after(() => rmSync(dir, { recursive: true, force: true }))
 test(
+  '业务写入只接受字典中已启用的选项值',
+  {
+    skip: !JSON.parse(
+      readFileSync(new URL('../../project.config.json', import.meta.url)),
+    ).server.modules.includes('auth'),
+  },
+  async () => {
+    const { requireDictionaryValue } = await import('./dist/dictionaries.js')
+    const items = JSON.stringify([
+      { label: '网站', value: 'web', enabled: true, tone: 'primary' },
+      { label: '旧版', value: 'legacy', enabled: false, tone: 'default' },
+    ])
+    const ctx = {
+      db: { query: async (_sql, code) => (code === 'order_source' ? [{ items }] : []) },
+    }
+    const check = (value) => requireDictionaryValue(ctx, 'order_source', value)
+    assert.equal(await check('web'), 'web')
+    for (const value of ['网站', 'legacy', 'unknown'])
+      await assert.rejects(check(value), /选项不存在或已停用/)
+    await assert.rejects(requireDictionaryValue(ctx, 'unknown', 'web'), /字典不存在/)
+  },
+)
+test(
   'S3 兼容存储通过本机模拟桶读写头像和上传文件',
   {
     skip: !JSON.parse(
@@ -162,12 +185,55 @@ test(
       await call('PUT', 'admin/permissions', [], viewer, 403)
       await call('PUT', 'admin/permissions', [], phone, 403)
       await call('PUT', 'admin/permissions', [], admin)
-      const rules = ['logs', 'settings'].map((key) => ({
+      const dictUrl = 'admin/dictionaries'
+      const priority = dictUrl + '/priority'
+      const choices = 'auth/dictionaries/priority'
+      const low = { value: 'low', label: '低', tone: 'good', enabled: true }
+      const high = { value: 'high', label: '高', tone: 'bad', enabled: true }
+      const dict = { name: '优先级', code: 'priority', note: '内部备注', items: [low, high] }
+      const paths = (await app.inject('/openapi.json')).json().paths
+      assert(paths['/api/v1/admin/dictionaries/{code}'].put.responses[409])
+      assert(paths['/api/v1/auth/dictionaries/{code}'].get)
+      await call('GET', choices, undefined, {}, 401)
+      await call('GET', dictUrl, undefined, viewer, 403)
+      await call('POST', dictUrl, dict, phone, 403)
+      await call('POST', dictUrl, { ...dict, code: '../bad' }, admin, 400)
+      await call('POST', dictUrl, { ...dict, items: [low, low] }, admin, 400)
+      const created = (await call('POST', dictUrl, dict, admin, 201)).json().data
+      await call('POST', dictUrl, dict, admin, 409)
+      assert.deepEqual((await call('GET', choices, undefined, phone)).json().data, dict.items)
+      await call('DELETE', priority + '?revision=' + created.revision, undefined, admin, 409)
+      const edit = {
+        name: dict.name,
+        note: dict.note,
+        revision: created.revision,
+        items: [high, { ...low, enabled: false }],
+      }
+      const rules = ['logs', 'settings', 'dictionaries'].map((key) => ({
         key,
         title: key,
         visible: true,
         grants: { viewer: ['view'], editor: [] },
       }))
+      await call('PUT', 'admin/permissions', rules, admin)
+      await call('GET', priority, undefined, viewer)
+      await call('PUT', priority, edit, viewer, 403)
+      await call(
+        'PUT',
+        'admin/permissions',
+        [{ ...rules[2], grants: { viewer: ['view', 'edit'], editor: [] } }],
+        admin,
+      )
+      await call('PUT', priority, { ...edit, items: [] }, viewer, 403)
+      await call(
+        'PUT',
+        priority,
+        { ...edit, items: [...edit.items, { ...low, value: 'x', label: 'X' }] },
+        viewer,
+        403,
+      )
+      const updated = (await call('PUT', priority, edit, viewer)).json().data
+      await call('PUT', priority, edit, admin, 409)
       await call('PUT', 'admin/permissions', rules, admin)
       for (const path of ['admin/logs/access', 'admin/database', 'admin/upload']) {
         await call('GET', path, undefined, viewer)
@@ -329,6 +395,14 @@ test(
         db.close()
       }
       app = await createServer()
+      assert.deepEqual((await call('GET', choices, undefined, desktop)).json().data, edit.items)
+      const empty = (
+        await call('PUT', priority, { ...edit, revision: updated.revision, items: [] }, admin)
+      ).json().data
+      await call('DELETE', priority + '?revision=' + updated.revision, undefined, admin, 409)
+      await call('DELETE', priority + '?revision=' + empty.revision, undefined, viewer, 403)
+      await call('DELETE', priority + '?revision=' + empty.revision, undefined, admin)
+      await call('GET', choices, undefined, admin, 404)
       if (!process.env.KIVO_TEST_PG) {
         assert.equal(
           (await call('GET', 'auth/avatar', undefined, desktop)).json().data,

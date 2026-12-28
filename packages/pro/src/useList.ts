@@ -1,7 +1,9 @@
 import { onUnmounted, ref, reactive, inject } from 'vue'
 import { makeSource, type Item, type Result } from '@kit/data'
 import { listStates, type ListState, type ListSchema } from './index'
+import { useDictionaries } from './useDictionaries'
 export function useList(schema: ListSchema, base: string) {
+  const dictionaries = useDictionaries(() => schema.fields, true)
   const source = schema.source ?? makeSource(schema.key, schema.statuses, base)
   const states = inject(listStates, null)
   const state =
@@ -64,6 +66,7 @@ export function useList(schema: ListSchema, base: string) {
   }
   void refresh()
   return {
+    dictionaries,
     state,
     data,
     filters,

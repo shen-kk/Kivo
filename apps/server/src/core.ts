@@ -17,6 +17,8 @@ export type Req = FastifyRequest & {
 }
 export const uploadMaxMB = 5120
 export const chunkBytes = 8 * 1024 * 1024
+type PageKey = 'logs' | 'settings' | 'dictionaries'
+type PageAction = 'view' | 'create' | 'edit' | 'delete'
 export type Context = {
   journal: ReturnType<typeof import('./journal.js').journal>
   stopUploads?: () => void
@@ -31,7 +33,7 @@ export type Context = {
     ) => Promise<Record<string, string>[]>
     close: () => Promise<void>
   }
-  authorize?: (actor: Actor, key: 'logs' | 'settings', action: 'view' | 'edit') => Promise<boolean>
+  authorize?: (actor: Actor, key: PageKey, action: PageAction) => Promise<boolean>
   authenticate?: (req: Req) => Promise<Actor | undefined>
 }
 export type Feature = (ctx: Context) => Promise<Type[]>
@@ -39,12 +41,7 @@ export function signed(req: Req) {
   if (!req.actor) throw new UnauthorizedException('请重新登录')
   return req.actor
 }
-export async function checkPage(
-  ctx: Context,
-  req: Req,
-  key: 'logs' | 'settings',
-  action: 'view' | 'edit' = 'view',
-) {
+export async function checkPage(ctx: Context, req: Req, key: PageKey, action: PageAction = 'view') {
   const a = signed(req)
   if (
     a.client !== 'admin' ||
