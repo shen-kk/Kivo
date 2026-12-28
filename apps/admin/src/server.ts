@@ -1,4 +1,6 @@
 import { brand } from '@kit/design'
+import { ref } from 'vue'
+export const activeTeam = ref('')
 import { resumableUpload } from '@kit/ui'
 
 export const embedded = import.meta.env.KIVO_DESKTOP === 'true'
@@ -20,7 +22,6 @@ export const apiOrigin = desktopRequest
 export const connected =
   embedded ||
   (brand.server.connected &&
-    import.meta.env.MODE !== 'list-tests' &&
     import.meta.env.MODE !== 'ui-tests' &&
     import.meta.env.VITE_KIVO_PREVIEW !== 'true') ||
   import.meta.env.MODE === 'connected' ||
@@ -49,12 +50,18 @@ async function request(path: string, method: string, data?: unknown) {
   })
 }
 export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+  const team = activeTeam.value
+  const scoped = /^admin\/(dictionaries|database|logs|upload)(\/|\?|$)/.test(path)
+  if (team && scoped) path += (path.includes('?') ? '&' : '?') + 'team=' + encodeURIComponent(team)
   const response = await request(path, method, data)
+  if (scoped && team !== activeTeam.value) throw Error('当前团队已切换')
+  if (scoped && response.status === 403 && hasModule('permission'))
+    window.dispatchEvent(new Event('kivo-access-denied'))
   if (response.status === 401 && path !== 'auth/login')
     window.dispatchEvent(new Event('kivo-expired'))
   if (path === 'auth/password' && response.status === 403) throw Error('当前密码错误')
   if (response.status === 429) throw Error('操作过于频繁，请稍后重试')
-  if (path.startsWith('admin/dictionaries') && !response.ok) {
+  if (/^admin\/(dictionaries|accounts|teams)(\/|$)/.test(path) && !response.ok) {
     if (response.status === 403) throw Error('没有此操作的权限，请联系管理员')
     if ([400, 404, 409].includes(response.status)) {
       const result = await response.json().catch(() => null)

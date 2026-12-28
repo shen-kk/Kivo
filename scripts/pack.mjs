@@ -34,9 +34,7 @@ try {
     .filter(Boolean)
   for (const path of files) {
     if (
-      /^scripts\/(site|pack)|test-fixtures\/|(^|\/)\.env|\.(key|pem|p12|keystore|jks|mobileprovision)$/.test(
-        path,
-      )
+      /^scripts\/(site|pack)|(^|\/)\.env|\.(key|pem|p12|keystore|jks|mobileprovision)$/.test(path)
     )
       continue
     const target = join(work, 'template', path)

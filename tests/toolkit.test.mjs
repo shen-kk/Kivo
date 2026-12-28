@@ -45,6 +45,8 @@ test('独立服务端只复制已选模块，补装上传时补齐认证和数�
     const read = (f) => JSON.parse(readFileSync(join(out, f)))
     assert(!existsSync(join(out, 'apps/server/src/auth.ts')))
     assert(!existsSync(join(out, 'apps/server/src/dictionaries.ts')))
+    assert(!existsSync(join(out, 'apps/server/src/teams.ts')))
+    assert(!existsSync(join(out, 'apps/server/src/accounts.ts')))
     assert(!read('apps/server/package.json').dependencies['drizzle-orm'])
     execFileSync(process.execPath, ['scripts/kivo.mjs', 'add', 'upload', process.cwd()], {
       cwd: out,
@@ -52,6 +54,8 @@ test('独立服务端只复制已选模块，补装上传时补齐认证和数�
     assert.deepEqual(read('project.config.json').server.modules, ['database', 'auth', 'upload'])
     assert(existsSync(join(out, 'apps/server/src/upload.ts')))
     assert(existsSync(join(out, 'apps/server/src/dictionaries.ts')))
+    assert(existsSync(join(out, 'apps/server/src/teams.ts')))
+    assert(existsSync(join(out, 'apps/server/src/accounts.ts')))
     assert(!existsSync(join(out, 'apps/server/src/permission.ts')))
     assert(read('apps/server/package.json').dependencies['@fastify/multipart'])
     assert(!existsSync(join(out, 'apps/admin')))

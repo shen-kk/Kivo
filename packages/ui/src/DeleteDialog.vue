@@ -9,7 +9,7 @@ defineEmits<{ confirm: [] }>()
   <Modal
     v-model:open="open"
     :title="title"
-    :width="420"
+    size="confirm"
     ok-text="确认删除"
     cancel-text="取消"
     :closable="!busy"

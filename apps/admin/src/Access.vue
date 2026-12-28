@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { connected } from './server'
+import Roles from './organization/Roles.vue'
+import PlanDirectory from './organization/PlanDirectory.vue'
+import './organization/organization.css'
+import { LockKeyhole, PanelLeft, Search } from '@lucide/vue'
 import {
   ShieldCheck,
   ScrollText,
@@ -33,12 +39,55 @@ const invalid = computed(() => {
     !title
       ? '请输入菜单名称'
       : titles.indexOf(title) !== i ||
-          ['个人中心', '工作台', '偏好设置', '开发文档', '系统管理', '应用页面'].includes(title)
+          [
+            '个人中心',
+            '工作台',
+            '偏好设置',
+            '开发文档',
+            '系统管理',
+            '应用页面',
+            '账号管理',
+            '团队管理',
+          ].includes(title)
         ? '名称重复，请修改'
         : '',
   )
 })
+const route = useRoute()
 const role = ref('editor')
+watch(
+  () => route.query.role,
+  (v) => {
+    role.value = profiles.find((p) => p.id === v)?.id ?? 'editor'
+  },
+  { immediate: true },
+)
+const editingMenu = ref(false)
+const query = ref('')
+const profile = computed(() => profiles.find((p) => p.id === role.value)!)
+const configurable = computed(() => entries.value.filter((e) => e.key !== 'access'))
+const granted = computed(() =>
+  configurable.value.filter(
+    (e) => e.visible && (role.value === 'admin' || e.grants[role.value].includes('view')),
+  ),
+)
+const filtered = computed(() =>
+  configurable.value.filter((e) =>
+    e.title.toLowerCase().includes(query.value.trim().toLowerCase()),
+  ),
+)
+function mode(menu: boolean) {
+  editingMenu.value = menu
+  query.value = ''
+}
+function toggle(entry: MenuEntry, op: ReturnType<typeof actionsFor>[number]['key']) {
+  const list = entry.grants[role.value]
+  entry.grants[role.value] = list.includes(op)
+    ? op === 'view'
+      ? []
+      : list.filter((item) => item !== op)
+    : [...list, op]
+}
 const saveError = ref(false)
 const reset = ref(false)
 const icons: Record<string, typeof Table2> = {
@@ -49,6 +98,7 @@ const icons: Record<string, typeof Table2> = {
 }
 function canMove(i: number, by: number) {
   const other = entries.value[i + by]
+  if (connected && (other?.key === 'access' || entries.value[i].key === 'access')) return false
   return !!other && isSystem(other.key) === isSystem(entries.value[i].key)
 }
 function move(i: number, by: number) {
@@ -69,272 +119,184 @@ async function save() {
 }
 function defaults() {
   saveError.value = false
-  entries.value = defaultMenus()
+  const original = copy()
+  entries.value = defaultMenus().map((menu) => {
+    const saved = original.find((entry) => entry.key === menu.key)
+    return connected && saved ? { ...menu, grants: saved.grants } : menu
+  })
+  query.value = ''
   reset.value = false
 }
 </script>
 <template>
-  <div class="access">
-    <div v-if="entries.length" class="bar">
-      <div class="role-group">
-        <strong>角色权限</strong>
-        <div class="roles">
-          <button
-            v-for="r in profiles.slice(1)"
-            :key="r.id"
-            :aria-pressed="role === r.id"
-            @click="role = r.id"
-          >
-            {{ r.role }}
-          </button>
-        </div>
+  <div class="org access">
+    <section class="org-panel org-bar access-bar">
+      <div class="org-tabs">
+        <button :aria-pressed="!editingMenu" @click="mode(false)">
+          <ShieldCheck />{{ connected ? '团队权限方案' : '角色权限' }}
+        </button>
+        <button :aria-pressed="editingMenu" @click="mode(true)"><PanelLeft />菜单设置</button>
       </div>
-      <span class="pending" v-if="dirty" role="status">有未保存的更改</span>
-      <div class="commands">
-        <Button @click="reset = true"><RotateCcw :size="15" />恢复默认</Button
-        ><Button
+      <div class="org-actions" v-if="editingMenu || !connected">
+        <small v-if="dirty" role="status">有未保存的更改</small>
+        <Button @click="reset = true" :disabled="saving"><RotateCcw />恢复默认</Button>
+        <Button
           type="primary"
-          :loading="saving"
           :disabled="!dirty || invalid.some(Boolean)"
+          :loading="saving"
           @click="save"
-          ><Check :size="16" />保存更改</Button
+          ><Check />保存更改</Button
         >
       </div>
-    </div>
-    <p v-if="saveError" role="alert" class="problem">
-      保存失败，请检查连接和权限后重试。草稿已保留。
+    </section>
+    <p v-if="saveError" role="alert">保存失败，请检查连接和权限后重试。草稿已保留。</p>
+    <p v-if="invalid.some(Boolean) && !editingMenu" role="alert">
+      请在菜单设置中修正菜单名称再保存。
     </p>
-    <div class="matrix" :inert="saving">
-      <div v-if="entries.length" class="menu-line labels">
-        <span>菜单名称</span><span>路径</span><span>排序</span
-        ><span>启用 {{ enabled.length }} / {{ entries.length }}</span
-        ><span>操作权限</span>
-      </div>
-      <div v-for="(entry, i) in entries" :key="entry.key" class="menu-line">
-        <div class="menu-info">
-          <component :is="icons[entry.key] ?? Table2" class="menu-icon" />
+    <PlanDirectory v-if="connected && !editingMenu" />
+    <div v-else-if="!editingMenu" class="org-layout" :inert="saving">
+      <Roles v-model="role" />
+      <section class="org-panel org-main matrix">
+        <div class="org-bar">
           <div>
-            <Input
-              v-model:value="entry.title"
-              :maxlength="24"
-              :aria-label="entry.key + ' 菜单名称'"
-              :aria-invalid="!!invalid[i]"
-              :aria-describedby="invalid[i] ? 'issue-' + i : undefined"
-              :status="invalid[i] ? 'error' : undefined"
-            />
-
-            <p v-if="invalid[i]" class="problem" :id="'issue-' + i" role="alert">
-              {{ invalid[i] }}
+            <h2>
+              {{ profile.role }}
+              <small>可访问 {{ granted.length }} / {{ configurable.length }} 个可配置页面</small>
+            </h2>
+            <p>
+              {{
+                role === 'admin'
+                  ? '系统管理员拥有所有已启用页面的权限。'
+                  : '勾选「查看」开放页面，再选择允许的操作。取消查看会清除该页的其他授权。'
+              }}
+            </p>
+          </div>
+          <Input
+            v-if="configurable.length > 5"
+            v-model:value="query"
+            aria-label="搜索菜单"
+            placeholder="搜索页面名称"
+            allow-clear
+            ><template #prefix><Search /></template
+          ></Input>
+        </div>
+        <div v-if="filtered.length" class="org-list">
+          <div class="org-row grants org-labels"><span>后台页面</span><span>允许的操作</span></div>
+          <div v-for="entry in filtered" :key="entry.key" class="org-row grants options">
+            <div class="page-label">
+              <component :is="icons[entry.key] ?? Table2" /><strong>{{ entry.title }}</strong>
+            </div>
+            <div class="org-actions">
+              <button v-if="!entry.visible" class="org-link" @click="mode(true)">
+                页面已停用，前往菜单设置
+              </button>
+              <template v-else>
+                <Checkbox
+                  v-for="op in actionsFor(entry.key)"
+                  :key="op.key"
+                  :aria-label="entry.title + op.label"
+                  :disabled="
+                    role === 'admin' || (op.key !== 'view' && !entry.grants[role].includes('view'))
+                  "
+                  :checked="
+                    role === 'admin' ||
+                    (entry.grants[role].includes('view') && entry.grants[role].includes(op.key))
+                  "
+                  @change="toggle(entry, op.key)"
+                  >{{ op.label }}</Checkbox
+                >
+              </template>
+            </div>
+          </div>
+        </div>
+        <div v-else class="org-empty">{{ query ? '没有匹配的菜单' : '暂无可配置的页面' }}</div>
+        <div class="fixed-access">
+          <LockKeyhole />
+          <div>
+            <strong>仅系统管理员</strong>
+            <p>
+              此页面{{
+                connected
+                  ? '、账号管理由系统管理员维护。团队权限在「团队管理」中单独设置。'
+                  : '由系统管理员维护。'
+              }}
             </p>
           </div>
         </div>
-        <code>/{{ entry.key }}</code>
-        <div class="sort">
-          <button :title="'上移' + entry.title" :disabled="!canMove(i, -1)" @click="move(i, -1)">
-            <ArrowUp :size="16" />
-          </button>
-          <button :title="'下移' + entry.title" :disabled="!canMove(i, 1)" @click="move(i, 1)">
-            <ArrowDown :size="16" />
-          </button>
-        </div>
-        <Switch
-          :disabled="entry.key === 'access'"
-          v-model:checked="entry.visible"
-          :aria-label="'显示' + entry.title"
-        />
-        <div class="options">
-          <b class="sr-only">{{ entry.title }}</b>
-          <span v-if="entry.key === 'access'">仅系统管理员</span>
-          <Checkbox
-            v-for="op in actionsFor(entry.key)"
-            :key="op.key"
-            :aria-label="entry.title + op.label"
-            :disabled="
-              !entry.visible || (op.key !== 'view' && !entry.grants[role].includes('view'))
-            "
-            :checked="
-              entry.visible &&
-              entry.grants[role].includes('view') &&
-              entry.grants[role].includes(op.key)
-            "
-            @change="
-              entry.grants[role] = entry.grants[role].includes(op.key)
-                ? op.key === 'view'
-                  ? []
-                  : entry.grants[role].filter((k) => k !== op.key)
-                : [...entry.grants[role], op.key]
-            "
-          >
-            {{ op.label }}
-          </Checkbox>
+      </section>
+    </div>
+    <section v-else class="org-panel org-main" :inert="saving">
+      <div class="org-bar">
+        <div>
+          <h2>
+            侧栏菜单 <small>已启用 {{ enabled.length }} / {{ entries.length }}</small>
+          </h2>
+          <p>更改名称、顺序或启用状态会影响所有角色。停用后将无法打开该页，原有授权保留。</p>
         </div>
       </div>
-      <p class="empty" v-if="!entries.length">暂无可配置页面，添加业务页面后可在这里分配权限。</p>
-    </div>
-    <Modal v-model:open="reset" title="恢复默认菜单与权限" ok-text="恢复" @ok="defaults"
-      >将替换当前草稿，点击保存更改后才会生效。</Modal
+      <div class="org-list">
+        <div class="org-row menus org-labels">
+          <span>菜单名称</span><span>所属栏目</span><span>排列顺序</span><span>启用</span>
+        </div>
+        <div class="org-row menus" v-for="(entry, i) of entries" :key="entry.key">
+          <div>
+            <div class="page-label">
+              <component :is="icons[entry.key] ?? Table2" />
+              <Input
+                v-model:value="entry.title"
+                :maxlength="24"
+                :aria-label="entry.key + ' 菜单名称'"
+                :aria-invalid="!!invalid[i]"
+                :status="invalid[i] ? 'error' : undefined"
+              />
+            </div>
+            <p v-if="invalid[i]" role="alert">{{ invalid[i] }}</p>
+          </div>
+          <span>{{
+            isSystem(entry.key)
+              ? entry.key === 'access' && connected
+                ? '人员与权限'
+                : '系统管理'
+              : '应用页面'
+          }}</span>
+          <div class="org-actions">
+            <button
+              class="org-more"
+              :title="'上移' + entry.title"
+              :disabled="!canMove(i, -1)"
+              @click="move(i, -1)"
+            >
+              <ArrowUp /></button
+            ><button
+              class="org-more"
+              :title="'下移' + entry.title"
+              :disabled="!canMove(i, 1)"
+              @click="move(i, 1)"
+            >
+              <ArrowDown />
+            </button>
+          </div>
+          <div>
+            <Switch
+              :disabled="entry.key === 'access'"
+              v-model:checked="entry.visible"
+              :aria-label="'显示' + entry.title"
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+    <Modal
+      size="confirm"
+      v-model:open="reset"
+      :title="connected ? '恢复默认菜单' : '恢复默认菜单与权限'"
+      ok-text="恢复"
+      @ok="defaults"
+      >{{
+        connected
+          ? '恢复菜单名称、顺序和显示状态。团队方案和原有授权将保留。'
+          : '将重置所有角色的权限、菜单名称和顺序。'
+      }}点击保存更改后才会生效。</Modal
     >
   </div>
 </template>
-<style scoped>
-.empty {
-  padding: 36px 16px;
-  color: var(--muted);
-  text-align: center;
-}
-.access {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  container-type: inline-size;
-}
-.bar,
-.role-group,
-.commands,
-.roles,
-.menu-info,
-.sort,
-.options {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.bar {
-  padding: 10px 14px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--line);
-}
-.role-group {
-  gap: 14px;
-}
-.roles {
-  background: var(--bg);
-  border-radius: 8px;
-  padding: 3px;
-  gap: 2px;
-}
-.roles button {
-  padding: 4px 12px;
-  font-size: 13px;
-  color: var(--muted);
-  border-radius: 6px;
-}
-.roles button:hover,
-.sort button:not(:disabled):hover {
-  color: var(--primary);
-  background: var(--hover);
-}
-.roles button[aria-pressed='true'] {
-  background: var(--surface);
-  box-shadow: 0 1px 3px #25314914;
-  color: var(--primary);
-  font-weight: 600;
-}
-.commands {
-  margin-left: auto;
-}
-.pending,
-code {
-  font-size: 13px;
-  color: var(--muted);
-}
-code {
-  overflow-wrap: anywhere;
-}
-.problem {
-  color: var(--bad);
-  font-size: 13px;
-}
-.matrix {
-  overflow: auto;
-  min-height: 0;
-  flex: 1;
-}
-.menu-line {
-  display: grid;
-  grid-template-columns: minmax(192px, 1.25fr) minmax(112px, 1fr) 86px 92px minmax(150px, 2fr);
-  gap: 14px;
-  align-items: center;
-  padding: 9px 16px;
-  border-bottom: 1px solid var(--line);
-}
-.menu-line:not(.labels):hover {
-  background: var(--hover);
-}
-.labels {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--hover);
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 550;
-}
-.menu-info > div {
-  flex: 1;
-  min-width: 0;
-  max-width: 280px;
-}
-.menu-icon {
-  color: var(--primary);
-  width: 18px;
-  flex: none;
-}
-.sort {
-  gap: 2px;
-}
-.sort button {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  color: var(--muted);
-}
-.sort button:disabled {
-  opacity: 0.32;
-}
-.options {
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-.options :deep(.ant-checkbox-wrapper) {
-  margin: 0;
-}
-.menu-line :deep(.ant-switch) {
-  justify-self: start;
-}
-@container (max-width:750px) {
-  .menu-line {
-    grid-template-columns: minmax(0, 1fr) 66px 46px;
-    gap: 6px;
-    padding: 10px;
-  }
-  .labels {
-    display: none;
-  }
-  code {
-    grid-row: 2;
-    grid-column: 1/-1;
-    padding-left: 26px;
-  }
-  .options {
-    grid-column: 1/-1;
-    padding-left: 26px;
-  }
-  .bar {
-    gap: 8px;
-    padding: 8px 10px;
-  }
-  .commands {
-    margin: 0;
-  }
-  .pending {
-    display: none;
-  }
-}
-</style>

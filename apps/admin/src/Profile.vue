@@ -148,6 +148,9 @@ async function save() {
       </button>
       <div>
         <h1>{{ identity?.name }}</h1>
+        <small v-if="identity?.account && identity.account !== identity.name"
+          >@{{ identity.account }}</small
+        >
         <span><BadgeCheck :size="16" />{{ t(identity?.role ?? '') }}</span>
       </div>
       <div class="security-art" aria-hidden="true">
@@ -185,7 +188,7 @@ async function save() {
         <p v-if="savingAvatar" role="status">{{ t('正在保存头像') }}</p>
       </section>
       <form v-show="!editing" @submit.prevent="save" @input="error = ''">
-        <input type="hidden" autocomplete="username" :value="identity?.name" />
+        <input type="hidden" autocomplete="username" :value="identity?.account || identity?.name" />
         <h2><KeyRound :size="19" />{{ t('修改密码') }}</h2>
         <label v-for="(field, i) in fields" :key="field"
           >{{ t(field) }}

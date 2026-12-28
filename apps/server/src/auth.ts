@@ -22,6 +22,8 @@ import { client, body, signed, checkPage, type Feature, type Req, type Actor } f
 import { dictionaries } from './dictionaries.js'
 import { objects } from './objects.js'
 import { personal } from './personal.js'
+import { accounts } from './accounts.js'
+import { teams } from './teams.js'
 
 const avatarSchema = z.strictObject({ png: z.string().max(400000).base64() })
 const changePassword = z.strictObject({
@@ -94,6 +96,7 @@ export const setup: Feature = async (ctx) => {
   }
   await q`create table if not exists kivo_sessions (id text primary key,digest text unique not null,account text not null references kivo_accounts(id),client text not null,expires bigint not null)`
   await q`create index if not exists session_account on kivo_sessions(account,expires)`
+  const Accounts = await accounts(ctx, derive)
   for (const role of ['admin', 'editor', 'viewer']) {
     if ((await q`select id from kivo_accounts where id=${role}`).length) continue
     let password = process.env['KIVO_' + role.toUpperCase() + '_PASSWORD']
@@ -116,10 +119,16 @@ export const setup: Feature = async (ctx) => {
         : req.cookies[cookie]
     if (!token) return
     const [a] =
-      await q`select a.salt,a.id,a.role,s.client,s.id as session from kivo_sessions s join kivo_accounts a on a.id=s.account where s.digest=${hash(token)} and s.expires>${Date.now()}`
+      await q`select a.salt,a.id,a.display_name,a.role,s.client,s.id as session from kivo_sessions s join kivo_accounts a on a.id=s.account where s.digest=${hash(token)} and s.expires>${Date.now()} and a.enabled=1 and a.generation=s.generation`
     // Bind each session to the credential version, including concurrent logins.
     if (!a || !a.session.startsWith(hash(a.salt).slice(0, 32) + '.')) return
-    return { id: a.id, role: a.role, session: a.session, client: a.client } as Actor
+    return {
+      id: a.id,
+      name: a.display_name || a.id,
+      role: a.role,
+      session: a.session,
+      client: a.client,
+    } as Actor
   }
   @Controller('auth')
   class Auth {
@@ -130,14 +139,29 @@ export const setup: Feature = async (ctx) => {
       req.source = input.client
       const [account] = await q`select * from kivo_accounts where id=${input.account}`
       const proof = await derive(input.password, account?.salt ?? '0'.repeat(32))
-      if (!account || !timingSafeEqual(proof, Buffer.from(account.secret, 'hex')))
+      if (
+        !account ||
+        !timingSafeEqual(proof, Buffer.from(account.secret, 'hex')) ||
+        !Number(account.enabled)
+      )
         throw new UnauthorizedException('账号或密码错误')
       const session = hash(account.salt).slice(0, 32) + '.' + randomUUID(),
         token = randomBytes(32).toString('base64url'),
         expires = Date.now() + ttl * 1000
       await q`delete from kivo_sessions where expires<=${Date.now()}`
-      await q`insert into kivo_sessions(id,digest,account,client,expires) values(${session},${hash(token)},${account.id},${input.client},${expires})`
-      const actor = { id: account.id, role: account.role, client: input.client, session } as Actor
+      const [issued] =
+        await q`insert into kivo_sessions(id,digest,account,client,expires,generation)
+       select ${session},${hash(token)},id,${input.client},${expires},generation from kivo_accounts
+       where id=${account.id} and enabled=1 and revision=${account.revision} returning id`
+      if (!issued) throw new UnauthorizedException('账号状态已变更，请重新登录')
+      await q`update kivo_accounts set last_login=${Date.now()} where id=${account.id}`
+      const actor = {
+        id: account.id,
+        name: account.display_name || account.id,
+        role: account.role,
+        client: input.client,
+        session,
+      } as Actor
       req.actor = actor
       if (['admin', 'website'].includes(input.client)) {
         res.setCookie(cookie, token, { ...attrs, maxAge: ttl })
@@ -200,7 +224,7 @@ export const setup: Feature = async (ctx) => {
     @ApiBearerAuth()
     async sessions(@Request() req: Req) {
       return (
-        await q`select id,client,expires from kivo_sessions where account=${signed(req).id} and expires>${Date.now()} order by expires desc`
+        await q`select s.id,s.client,s.expires from kivo_sessions s join kivo_accounts a on a.id=s.account and a.generation=s.generation where s.account=${signed(req).id} and s.expires>${Date.now()} order by s.expires desc`
       ).map((row) => ({ ...row, expires: Number(row.expires) }))
     }
     @Delete('sessions/:id')
@@ -232,9 +256,9 @@ export const setup: Feature = async (ctx) => {
       const salt = randomBytes(16).toString('hex')
       const secret = (await derive(input.newPassword, salt)).toString('hex')
       const changed =
-        await q`update kivo_accounts set salt=${salt},secret=${secret} where id=${actor.id} and salt=${account.salt} and exists (select 1 from kivo_sessions where id=${actor.session} and expires>${Date.now()}) returning id`
+        await q`update kivo_accounts set salt=${salt},secret=${secret},revision=revision+1,generation=generation+1 where id=${actor.id} and salt=${account.salt} and enabled=1 and exists (select 1 from kivo_sessions where id=${actor.session} and generation=kivo_accounts.generation and expires>${Date.now()}) returning id`
       if (!changed.length) throw new UnauthorizedException()
-      await q`delete from kivo_sessions where account=${actor.id} and id not like ${hash(salt).slice(0, 32) + '.%'}`
+      await q`delete from kivo_sessions where account=${actor.id} and generation<(select generation from kivo_accounts where id=${actor.id})`
       if (!req.headers.authorization) res.clearCookie(cookie, attrs)
       return true
     }
@@ -299,5 +323,12 @@ export const setup: Feature = async (ctx) => {
       return ctx.journal.list(kind, req.query)
     }
   }
-  return [Auth, Operations, await personal(ctx), await dictionaries(ctx)]
+  return [
+    Auth,
+    Operations,
+    Accounts,
+    await teams(ctx),
+    await personal(ctx),
+    await dictionaries(ctx),
+  ]
 }

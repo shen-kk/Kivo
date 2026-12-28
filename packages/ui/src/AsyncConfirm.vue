@@ -35,6 +35,7 @@ async function submit() {
 <template>
   <Button :danger="danger" :disabled="disabled" @click="ask">{{ label }}</Button>
   <Modal
+    size="confirm"
     v-model:open="open"
     :title="title"
     :ok-text="failed ? '重试' : label"

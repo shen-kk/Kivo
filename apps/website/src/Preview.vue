@@ -17,18 +17,18 @@ function reset(event: PointerEvent) {
 }
 const panels = [
   {
-    title: '用户管理',
-    label: '用户信息',
-    names: ['陈思远', '林晓雨', '周子航', '许安然'],
-    values: ['产品研发部', '设计中心', '市场运营部', '销售部'],
-    states: ['正常', '正常', '未激活', '正常'],
+    title: '团队管理',
+    label: '成员',
+    names: ['林晓', '陈思远', '许安然', '周子航'],
+    values: ['设计部', '视觉组', '产品组', '运营组'],
+    states: ['负责人', '管理员', '成员', '管理员'],
   },
   {
-    title: '订单管理',
-    label: '订单编号',
-    names: ['MO202600001', 'MO202600002', 'MO202600003', 'MO202600004'],
-    values: ['¥1,299.00', '¥120.00', '¥69.00', '¥399.00'],
-    states: ['已完成', '已完成', '处理中', '已完成'],
+    title: '权限方案',
+    label: '方案名称',
+    names: ['内容维护', '素材审核', '运营分析', '数据查询'],
+    values: ['设计部', '视觉组', '运营组', '产品组'],
+    states: ['已启用', '已启用', '已停用', '已启用'],
   },
 ]
 </script>
@@ -50,12 +50,12 @@ const panels = [
       <div class="rows">
         <h2>{{ panels[active].title }}</h2>
         <div class="line labels">
-          <span>{{ panels[active].label }}</span><span>{{ active ? '金额' : '部门' }}</span
-          ><span>状态</span>
+          <span>{{ panels[active].label }}</span><span>分组</span
+          ><span>{{ active ? '状态' : '身份' }}</span>
         </div>
         <div class="line" v-for="(n, i) in panels[active].names" :key="n">
           <b>{{ n }}</b><span>{{ panels[active].values[i] }}</span
-          ><em :class="{ pending: i === 2 }">{{ panels[active].states[i] }}</em>
+          ><em :class="{ pending: active && i === 2 }">{{ panels[active].states[i] }}</em>
         </div>
       </div>
     </div>

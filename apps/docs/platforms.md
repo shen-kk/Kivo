@@ -49,7 +49,7 @@ Windows 默认数据库为 `%LOCALAPPDATA%\com.shenkk.kivo\device.sqlite`。首�
 
 ## Mock 数据
 
-运行 `pnpm dev:mock`，将 `VITE_API_BASE=http://localhost:3001/api` 写入 apps/admin/.env.local 并重启后台。示例接口支持 users 与 orders，GET 列表，POST 保存，DELETE 删除。服务重启后重置数据。示例无身份认证，仅供本地开发使用。
+运行 `pnpm dev:mock`，将 `VITE_API_BASE=http://localhost:3001/api` 写入 apps/admin/.env.local 并重启后台。示例接口支持通用记录 items，GET 列表，POST 保存，DELETE 删除。服务重启后重置数据。示例无身份认证，仅供本地开发使用。
 
 ## 发布配置
 

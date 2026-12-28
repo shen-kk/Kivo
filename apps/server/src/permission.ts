@@ -1,5 +1,6 @@
 import { Controller, Get, Put, Req as Request, ForbiddenException } from '@nestjs/common'
-import { ApiCookieAuth, ApiBearerAuth } from '@nestjs/swagger'
+import { ApiCookieAuth, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger'
+import { teamPermissions } from './teams.js'
 import { z } from 'zod'
 import { body, manage, signed, type Feature, type Req } from './core.js'
 const grants = z.array(z.enum(['view', 'create', 'edit', 'delete', 'export'])).max(5)
@@ -16,31 +17,71 @@ const schema = z
 export const setup: Feature = async (ctx) => {
   const q = ctx.db!.query
   await q`create table if not exists kivo_permissions (id integer primary key, rules text not null)`
-  ctx.authorize = async (actor, key, action) => {
+  ctx.authorize = async (actor, key, action, team) => {
     const [row] = await q`select rules from kivo_permissions where id=1`
     const menu = row && schema.parse(JSON.parse(row.rules)).find((m) => m.key === key)
-    if (!menu) return actor.role === 'admin'
-    if (!menu.visible) return false
+    if (menu && !menu.visible) return false
     if (actor.role === 'admin') return true
-    const rights = menu.grants[actor.role] as string[]
+    const { permissions } = await teamPermissions(ctx, actor.id, team)
+    const rights: string[] = permissions
+      ? (permissions.get(key) ?? [])
+      : actor.role === 'user'
+        ? []
+        : (menu?.grants[actor.role] ?? [])
     return rights.includes('view') && rights.includes(action)
+  }
+  async function context(req: Req, selectFirst: boolean) {
+    const actor = signed(req)
+    const [row] = await q`select rules from kivo_permissions where id=1`
+    const menus = row ? schema.parse(JSON.parse(row.rules)) : []
+    if (actor.role === 'admin')
+      return {
+        menus: actor.client === 'admin' ? menus : [],
+        teams: [],
+        active: '',
+        permissions: null,
+      }
+    const { teams, active, teamRole, permissions } = await teamPermissions(
+      ctx,
+      actor.id,
+      (req.query as { team?: string }).team,
+      selectFirst,
+    )
+    const role = actor.role
+    return {
+      teams,
+      active,
+      teamRole,
+      permissions: permissions ? Object.fromEntries(permissions) : null,
+      menus: menus.map((m) => ({
+        ...m,
+        grants: {
+          [role]: permissions
+            ? (permissions.get(m.key) ?? [])
+            : role === 'user'
+              ? []
+              : m.grants[role],
+        },
+      })),
+    }
   }
   @Controller()
   @ApiCookieAuth()
   @ApiBearerAuth()
   class Permissions {
+    @Get('permissions/context')
+    @ApiOperation({
+      summary: '返回当前账号可切换的团队、活动团队、菜单与合并授权。未指定团队时选择首个可用团队。',
+    })
+    @ApiQuery({ name: 'team', type: String, required: false })
+    async scope(@Request() req: Req) {
+      if (signed(req).client !== 'admin') throw new ForbiddenException()
+      return context(req, true)
+    }
     @Get('permissions')
+    @ApiQuery({ name: 'team', type: String, required: false })
     async get(@Request() req: Req) {
-      const a = signed(req)
-      const [row] = await q`select rules from kivo_permissions where id=1`
-      if (!row) return []
-      const menus = schema.parse(JSON.parse(row.rules))
-      if (a.role === 'admin' && a.client === 'admin') return menus
-      if (a.role === 'admin') return []
-      return menus.map((m) => ({
-        ...m,
-        grants: { [a.role]: m.grants[a.role as 'editor' | 'viewer'] },
-      }))
+      return (await context(req, false)).menus
     }
     @Put('admin/permissions')
     @body(schema)
@@ -50,7 +91,7 @@ export const setup: Feature = async (ctx) => {
       if (
         entries.some(
           (e) =>
-            ['overview', 'profile'].includes(e.key) ||
+            ['overview', 'profile', 'accounts', 'teams'].includes(e.key) ||
             (e.key === 'access' &&
               (!e.visible || e.grants.editor.length || e.grants.viewer.length)),
         )

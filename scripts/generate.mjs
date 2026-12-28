@@ -12,10 +12,9 @@ export function generate(key, entity, root = process.cwd()) {
       'login',
       'access',
       'dictionaries',
-      'users',
-      'orders',
+      'accounts',
+      'teams',
     ].includes(key) ||
-    key.startsWith('demo-') ||
     !entity?.trim()
   )
     throw Error('用法：pnpm generate:page products 商品（英文标识须唯一）')

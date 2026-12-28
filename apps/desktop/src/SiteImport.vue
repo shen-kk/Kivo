@@ -56,7 +56,7 @@ async function copy() {
     </div>
     <Button :disabled="syncing || !!siteError" @click="choose">导入本机应用</Button>
   </div>
-  <Modal v-model:open="open" title="导入本机应用" :width="460">
+  <Modal v-model:open="open" title="导入本机应用">
     <p>所选网址和图标将同步到「{{ account }}」。本机清单会保留，重名或相同网址已跳过。</p>
     <p v-if="!available.length">暂无可导入的应用。</p>
     <label v-for="site in available" :key="site.id">

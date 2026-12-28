@@ -4,6 +4,7 @@ import { Toast } from '@kit/ui'
 
 // The host owns one session. Apps only receive the account name, never the cookie.
 export const account = ref('')
+export const displayName = ref('')
 export const avatar = ref('')
 export const role = ref('')
 export const signingOut = ref(false)
@@ -47,6 +48,7 @@ export async function adminRequest(
     if (status === 401 || (success && ['auth/logout', 'auth/password'].includes(path))) {
       generation++
       account.value = ''
+      displayName.value = ''
       avatar.value = ''
       role.value = ''
     } else if (success && path === 'auth/avatar') {
@@ -62,11 +64,12 @@ export async function adminRequest(
       }
       const roles: Record<string, string> = {
         admin: '系统管理员',
-        editor: '普通成员',
-        viewer: '只读访客',
       }
       role.value = roles[actor.role] || '已登录'
+      displayName.value = actor.name || actor.id
       account.value = actor.id
+    } else if (success && method === 'PUT' && path === 'admin/accounts/' + account.value && body) {
+      displayName.value = JSON.parse(body).name || account.value
     }
   }
   return result

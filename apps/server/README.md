@@ -6,7 +6,7 @@
 
 - 单独启动用 `pnpm dev:server`，数据库默认位于 apps/server/.kivo-data/kivo.sqlite。
 - 模板仓库默认使用 `pnpm dev` 或 `pnpm dev:admin` 同时启动后台与服务端，先释放 5173 和 3100 端口。选择后台和服务端认证模块生成的新项目直接运行 `pnpm dev`。首次安装请执行 `pnpm install`。
-- 初次启动未指定管理员密码时，开发模式在数据目录 initial-password 写入随机密码。账号 admin，保存密码后删除该文件。不会自动重置已有账号。可提前在 apps/server/.env 设置 KIVO_ADMIN_PASSWORD，按需设置 KIVO_EDITOR_PASSWORD 和 KIVO_VIEWER_PASSWORD，长度为 6 至 256 个字符。只在对应账号不存在时初始化。
+- 初次启动未指定管理员密码时，开发模式在数据目录 initial-password 写入随机密码。账号 admin，保存密码后删除该文件。不会自动重置已有账号。可提前在 apps/server/.env 设置 KIVO_ADMIN_PASSWORD，仅兼容旧演示账号时设置 KIVO_EDITOR_PASSWORD 和 KIVO_VIEWER_PASSWORD，长度为 6 至 256 个字符。只在对应账号不存在时初始化。
 - [接口调试](http://localhost:3100/docs) · [OpenAPI](http://localhost:3100/openapi.json) · [健康检查](http://localhost:3100/api/v1/health)
 - `pnpm test:server` 使用临时 SQLite。KIVO_TEST_PG 只能指向全新隔离测试数据库，测试会建表和写入测试数据。
 
@@ -20,6 +20,19 @@
 
 账号数据接口由 auth 模块提供，使用会话身份确定归属。app 和 key 各为 1 至 64 位小写字母、数字、点、下划线或短横线，首位为字母或数字。未保存时版本为 0，value 为 null。写入时附上读取到的 owner 和 revision，value 为最多 800000 个 UTF-16 代码单元的字符串或 null，JSON 请求体上限 1 MiB。清空值仍保留版本。遇到 409 请重新读取并合并。桌面网址清单使用 `desktop/sites`。共享订单等数据继续走各自的业务接口和权限校验。
 
+## 系统账号和团队
+
+启用 auth 后首次启动自动补齐账号显示名称、启用状态、版本、会话代次和最近登录时间，创建 `kivo_teams` 与 `kivo_team_accounts`。旧登录名、密码、数据归属和授权保留。登录和 `auth/me` 返回稳定的账号 id 和显示名称 name。停用、重置或修改密码使旧会话失效，重新启用不恢复会话。
+
+- 系统管理员同时开通团队和负责人。负责人是独立账号，只有该负责人能在本团队创建员工账号。员工账号与团队绑定，不可作为其他团队成员或负责人。账号名在服务内唯一，创建不接受角色字段。团队、成员和账号在同一事务内提交。
+- 系统管理员不属于任何团队，团队页仅可查看组织、成员和授权。升级时会自动解除系统管理员的旧成员关系与个人方案关联，保留登录账号和其他成员。系统管理员通过账号管理指定已启用的独立账号为负责人、归档或恢复团队。负责人可任免本团队管理员，并可在团队内改名、停用和重置绑定账号密码。团队管理员可调整组织结构及成员分组。归档不删除数据，不停用账号，会阻止非系统管理员访问该团队。
+- 团队管理权限包括 view（查看成员）、createGroup（新建空分组）、rename（更名）、add（关联已有独立账号）、remove（移除独立成员，依赖查看）。add 仅适用于尚未指定负责人的旧团队，系统管理员账号不可加入。成员默认可查看成员，旧 guest 记录保留原限制。合并成员和各级分组授权后应用个人 allow、deny。移动分组会改变其下所有成员的继承结果。
+- 组织快照最多 12 层、250 个分组、1000 名成员和 100 套菜单方案。团队写操作携带团队 revision，账号更新携带独立的数字 revision。冲突返回 409，需重读后再提交。
+
+启用 permission 后，新团队默认启用方案，旧团队沿用原授权直至管理员切换。系统管理员维护系统方案，指定团队可使用的菜单与操作，不能代替负责人修改分组或个人分配。负责人分配系统方案，或在已开放的范围内组合团队方案。分组含下级，直接授权和继承方案取并集。收窄系统方案会同步限制团队自建方案，成员即使仍有会话也不能继续执行已撤销的操作。新账号没有旧角色的默认菜单授权。
+
+后台通过 `GET /api/v1/permissions/context?team=团队ID` 获取可选团队、当前团队和有效权限。省略 team 时选首个可用团队。受方案约束的业务请求携带当前 team，服务端逐次验证成员身份、页面与操作。账号管理、团队管理、菜单与权限不接受方案授权。系统日志、上传设置和字典仍为全站共享，方案只控制能否访问。新增团队业务还需按会话验证资源所属团队，不可仅凭菜单授权放行。
+
 ## 业务字典
 
 启用 auth 后自动创建 `kivo_dictionaries` 表，支持 SQLite 和 PostgreSQL。管理接口只接受后台会话，默认仅管理员可用。permission 模块可按 `dictionaries` 菜单分别授予查看、新增、编辑和删除权限。所有已登录客户端可按编码读取选项，选项中不要放敏感数据。
@@ -32,27 +45,34 @@
 
 写请求加 X-Kivo-Request 请求头，值为 1。POST /api/v1/auth/login 接收 account、password 和 client。admin 和 website 使用 HttpOnly Cookie，desktop、app、weixin 返回 data.token，后续使用 Authorization Bearer 请求头，令牌只存入各端安全存储。会话七天过期。client 是登录时声明的入口，不能证明设备身份。管理接口要求后台会话。权限管理和发送通知仅限管理员。系统日志、系统设置默认仅管理员可见，可分别授权查看。修改上传策略还需系统设置的编辑权限。工作台和个人中心不参与菜单授权。不同会话可单独撤销。业务接口必须额外检查操作和资源归属，前端菜单隐藏不构成授权。
 
-| 方法与路径（统一前缀 /api/v1） | 用途 |
-| --- | --- |
-| GET /auth/me、GET /auth/sessions | 当前身份、本人有效会话 |
-| GET、PUT、DELETE /auth/avatar | 读取、替换或删除本人头像。PUT 提交 png 字段（Base64 编码的方形 PNG，边长不超过 256 像素） |
-| GET、PUT /auth/data/{app}/{key} | 本人按应用保存的小型数据。GET 返回 owner、revision、value。PUT 提交这三个字段并返回新版本，冲突返回 409 |
-| POST /auth/password | 本人提交 currentPassword 和 newPassword（6 至 256 个字符），成功后所有端重新登录 |
-| DELETE /auth/sessions/{id}、POST /auth/logout | 撤销本人的指定会话、退出当前会话 |
-| GET /permissions、PUT /admin/permissions | 当前角色菜单和管理员配置 |
-| GET /auth/dictionaries/{code} | 读取有序选项，含停用项，供登录用户回显历史记录 |
-| GET、POST /admin/dictionaries | 读取目录或创建字典。创建时提交 code、name、note 和 items |
-| GET、PUT /admin/dictionaries/{code} | 读取或更新字典。更新提交 name、note、完整 items 和 revision，返回新版详情 |
-| DELETE /admin/dictionaries/{code}?revision=... | 删除指定版本的空字典 |
-| GET /admin/database | 当前数据库类型、版本、名称和查询耗时。SQLite 显示实际文件路径，PostgreSQL 显示主机、端口、账号、连接方式、连接池上限及可用的服务端 IP，不返回密码和连接串 |
-| GET /admin/logs/{kind} | access 或 audit，最近 7 天。page 从 1 开始，size 可选 10、20、50、100。client、q、errors=1 用于筛选，翻页传回首屏 before（毫秒时间戳）。返回 items、total、errorCount、page、size、before |
-| GET、PUT /admin/upload | GET 额外返回拥有系统设置查看权限的用户可见的 storageRoot（含末尾分隔符）与 separator。获取或保存通用文件上传策略，包含 directory、enabled、maxMB、types（预设 MIME）、extensions（不含前导点的扩展名数组）和 allowAll（默认 false） |
-| GET /files/limits | 登录后读取 enabled、maxSize、chunkSize，大小单位为字节 |
-| POST /files/chunks/{id} | 任务 ID 为 32 位随机小写十六进制字符。按顺序发送 multipart 字段 file，查询参数 offset 和 total 均为字节。每片 8 MiB，末片可更小。返回下一片 offset 或最终 id、url。 |
-| DELETE /files/chunks/{id} | 取消自己的任务，清理未完成文件。每小时清理超过 24 小时未推进的任务。 |
-| POST /files、GET /files/{id} | multipart 字段 file，默认 20 MiB，支持自定义后缀或允许所有格式。访客只读，文件限本人访问 |
-| POST /admin/notifications | 发送 recipient 和 message |
-| GET /notifications、PATCH /notifications/{id}/read | 本人分页消息和同步已读，page 从 1 开始，size 上限 100 |
+| 方法与路径（统一前缀 /api/v1）                     | 用途                                                                                                                                                                                                                                |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET /auth/me、GET /auth/sessions                   | 当前身份、本人有效会话                                                                                                                                                                                                              |
+| GET、POST /admin/accounts                          | 管理员读取独立账号目录。创建提交 id、name、password，开通团队另传 teamName，在团队内建号另传 team、revision、groups（分组 ID 列表）                                                                                                 |
+| PUT /admin/accounts/{id}                           | 按 revision 更新 name、enabled，不可修改登录名                                                                                                                                                                                      |
+| PUT /admin/accounts/{id}/password                  | 按 revision 重置其他账号密码，提交 password                                                                                                                                                                                         |
+| GET、POST /admin/teams                             | 查看可见团队或以 name 创建团队                                                                                                                                                                                                      |
+| GET /admin/teams/{id}                              | 返回团队、分组、可见成员、有效权限和 revision                                                                                                                                                                                       |
+| PUT /admin/teams/{id}                              | 提交 revision 和 action。支持 owner、usePlans、plan、deletePlan、rename、archive、group、deleteGroup、assign、add、edit、remove，字段见 OpenAPI                                                                                     |
+| GET、PUT、DELETE /auth/avatar                      | 读取、替换或删除本人头像。PUT 提交 png 字段（Base64 编码的方形 PNG，边长不超过 256 像素）                                                                                                                                           |
+| GET、PUT /auth/data/{app}/{key}                    | 本人按应用保存的小型数据。GET 返回 owner、revision、value。PUT 提交这三个字段并返回新版本，冲突返回 409                                                                                                                             |
+| POST /auth/password                                | 本人提交 currentPassword 和 newPassword（6 至 256 个字符），成功后所有端重新登录                                                                                                                                                    |
+| DELETE /auth/sessions/{id}、POST /auth/logout      | 撤销本人的指定会话、退出当前会话                                                                                                                                                                                                    |
+| GET /permissions/context                           | 后台会话返回 teams、active、menus 和 permissions，支持 team 查询参数                                                                                                                                                                |
+| GET /permissions、PUT /admin/permissions           | 当前角色菜单和管理员配置                                                                                                                                                                                                            |
+| GET /auth/dictionaries/{code}                      | 读取有序选项，含停用项，供登录用户回显历史记录                                                                                                                                                                                      |
+| GET、POST /admin/dictionaries                      | 读取目录或创建字典。创建时提交 code、name、note 和 items                                                                                                                                                                            |
+| GET、PUT /admin/dictionaries/{code}                | 读取或更新字典。更新提交 name、note、完整 items 和 revision，返回新版详情                                                                                                                                                           |
+| DELETE /admin/dictionaries/{code}?revision=...     | 删除指定版本的空字典                                                                                                                                                                                                                |
+| GET /admin/database                                | 当前数据库类型、版本、名称和查询耗时。SQLite 显示实际文件路径，PostgreSQL 显示主机、端口、账号、连接方式、连接池上限及可用的服务端 IP，不返回密码和连接串                                                                           |
+| GET /admin/logs/{kind}                             | access 或 audit，最近 7 天。page 从 1 开始，size 可选 10、20、50、100。client、q、errors=1 用于筛选，翻页传回首屏 before（毫秒时间戳）。返回 items、total、errorCount、page、size、before                                           |
+| GET、PUT /admin/upload                             | GET 额外返回拥有系统设置查看权限的用户可见的 storageRoot（含末尾分隔符）与 separator。获取或保存通用文件上传策略，包含 directory、enabled、maxMB、types（预设 MIME）、extensions（不含前导点的扩展名数组）和 allowAll（默认 false） |
+| GET /files/limits                                  | 登录后读取 enabled、maxSize、chunkSize，大小单位为字节                                                                                                                                                                              |
+| POST /files/chunks/{id}                            | 任务 ID 为 32 位随机小写十六进制字符。按顺序发送 multipart 字段 file，查询参数 offset 和 total 均为字节。每片 8 MiB，末片可更小。返回下一片 offset 或最终 id、url。                                                                 |
+| DELETE /files/chunks/{id}                          | 取消自己的任务，清理未完成文件。每小时清理超过 24 小时未推进的任务。                                                                                                                                                                |
+| POST /files、GET /files/{id}                       | multipart 字段 file，默认 20 MiB，支持自定义后缀或允许所有格式。访客只读，文件限本人访问                                                                                                                                            |
+| POST /admin/notifications                          | 发送 recipient 和 message                                                                                                                                                                                                           |
+| GET /notifications、PATCH /notifications/{id}/read | 本人分页消息和同步已读，page 从 1 开始，size 上限 100                                                                                                                                                                               |
 
 大文件建议使用内置 serverUpload，默认策略仍为 20 MiB。反向代理需允许至少 9 MiB 请求体，分片请求应路由到同一服务实例。
 

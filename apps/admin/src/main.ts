@@ -15,6 +15,12 @@ import './style.css'
 await initDevice()
 loadLanguage()
 const routes = [
+  ...(connected
+    ? [
+        { path: '/accounts', component: () => import('./organization/Accounts.vue') },
+        { path: '/teams', component: () => import('./organization/Teams.vue') },
+      ]
+    : []),
   ...(connected ? [{ path: '/dictionaries', component: () => import('./Dictionaries.vue') }] : []),
   ...(connected
     ? ['logs', 'settings'].map((key) => ({
@@ -65,6 +71,5 @@ router.beforeEach((to) => {
   return true
 })
 const app = createApp(App).provide(tablePolicy, { plugins, allowed }).use(createPinia()).use(router)
-if (connected || import.meta.env.MODE === 'list-tests')
-  app.provide(dictionaryLoader, loadDictionary)
+if (connected || import.meta.env.MODE === 'ui-tests') app.provide(dictionaryLoader, loadDictionary)
 app.mount('#app')

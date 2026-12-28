@@ -4,11 +4,16 @@ import { mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generate } from '../scripts/generate.mjs'
-import { seed, search, userStatuses, save } from '../packages/data/src/index.ts'
+import { search, save } from '../packages/data/src/index.ts'
 test('查询、状态筛选、分页和新增共用同一个数据契约', () => {
-  const rows = seed('users')
+  const statuses = ['正常', '已停用']
+  const rows = Array.from({ length: 128 }, (_, i) => ({
+    id: String(i),
+    name: '记录' + i,
+    status: statuses[i % 2],
+  }))
   const query = { q: '', status: '', page: 2, size: 10 }
-  const page = search(rows, userStatuses, query)
+  const page = search(rows, statuses, query)
   assert.equal(page.items[0].id, rows[10].id)
   assert.equal(page.total, 128)
   assert.equal(
@@ -17,10 +22,10 @@ test('查询、状态筛选、分页和新增共用同一个数据契约', () =>
   )
   save(rows, { id: 'test', name: '演示', status: '正常' })
   save(rows, { id: 'test', name: '演示更新', status: '正常' })
-  const hit = search(rows, userStatuses, { ...query, page: 1, q: '演示' })
+  const hit = search(rows, statuses, { ...query, page: 1, q: '演示' })
   assert.equal(hit.total, 1)
   assert.equal(hit.items[0].name, '演示更新')
-  assert.equal(search(rows, userStatuses, { ...query, q: '演示', status: '已停用' }).total, 0)
+  assert.equal(search(rows, statuses, { ...query, q: '演示', status: '已停用' }).total, 0)
 })
 test('生成器仅写配置，拒绝重复文件与路径穿越', () => {
   const root = mkdtempSync(join(tmpdir(), 'kit-'))

@@ -1,6 +1,6 @@
 # DeleteDialog 删除确认
 
-用户和订单共用同一套删除确认框。请把具体对象名称传进去，让使用者在确认前看清会删除什么。
+标准列表复用公共删除确认框。请把具体对象名称传进去，让使用者在确认前看清会删除什么。
 
 <Demo name="delete" :height="300" />
 
@@ -13,7 +13,7 @@
 |名称|类型|说明|
 |---|---|---|
 |v-model:open|boolean|控制打开和取消|
-|title|string|动作名称，如删除订单|
+|title|string|动作名称，如删除记录|
 |name|string|当前对象名称，长内容会换行|
 |busy|boolean|等待时锁定按钮、关闭和 Escape|
 |error|string|删除失败时显示的错误信息|

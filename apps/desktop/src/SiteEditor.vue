@@ -205,7 +205,7 @@ defineExpose({ show, visible })
   <Modal
     v-model:open="visible"
     :title="removing ? '删除应用' : editing ? '编辑应用' : '添加应用'"
-    :width="450"
+    :size="removing ? 'confirm' : 'form'"
   >
     <p v-if="removing" class="confirm">
       确定从{{ account ? '当前账号及其同步设备' : '本机' }}删除「{{ selected?.name }}」（{{

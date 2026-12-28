@@ -14,7 +14,8 @@
 |---|---|---|
 |v-model:open|由调用方提供|双向控制显示|
 |title|无|使用动作和对象说明任务|
-|width|500|最大宽度会为窄屏保留边距|
+|size|form|普通表单用 form（720px），删除、重置等简短确认用 confirm（480px），复杂授权和批量编辑用 wide（920px）|
+|width|随 size|自定义宽度优先。窄屏保留两侧边距，表单可按可用宽度切换为单列|
 |centered|true|水平居中，向上偏移视口高度的 6%，最多 56px|
 |draggable|true|拖动标题栏移动，重开恢复默认位置，四周保留至少 12px|
 |mask-closable|false|点击遮罩时保留草稿|

@@ -1,4 +1,4 @@
-import { connected, api, hasModule } from './server'
+import { connected, api, hasModule, activeTeam } from './server'
 import { computed, ref } from 'vue'
 import { pages } from './pages'
 import { Toast } from '@kit/ui'
@@ -43,17 +43,14 @@ export function defaultMenus(): MenuEntry[] {
       title: p.title,
       visible: true,
       grants: {
-        editor:
-          import.meta.env.MODE === 'list-tests' && p.key === 'orders'
-            ? ['view', 'create', 'edit', 'export']
-            : ['view'],
+        editor: ['view'],
         viewer: ['view'],
       },
     }))
     .concat(system)
 }
 export const isSystem = (key: string) =>
-  ['access', 'dictionaries', 'logs', 'settings'].includes(key)
+  ['accounts', 'teams', 'access', 'dictionaries', 'logs', 'settings'].includes(key)
 export function actionsFor(key: string) {
   if (key === 'access') return []
   if (key === 'dictionaries') return operations.filter((op) => op.key !== 'export')
@@ -92,7 +89,7 @@ export async function saveMenus(entries: MenuEntry[]) {
   const titles = entries.map((entry) => entry.title.trim())
   if (
     titles.some((t) => !t) ||
-    new Set([...titles, '工作台', '个人中心']).size !== titles.length + 2
+    new Set([...titles, '工作台', '个人中心', '账号管理', '团队管理']).size !== titles.length + 4
   ) {
     Toast.error('菜单名称不能为空或重复')
     return false
@@ -123,10 +120,16 @@ function restoreIdentity() {
   }
 }
 export const avatar = ref('')
-export const identity = ref(restoreIdentity())
+export const teamOptions = ref<{ id: string; name: string }[]>([])
+type Profile = (typeof profiles)[number] & { account?: string }
+export const identity = ref<Profile | null>(restoreIdentity())
 export const admin = computed(() => identity.value?.id === 'admin')
-export function setIdentity(next: (typeof profiles)[number] | null) {
+export function setIdentity(next: Profile | null) {
   avatar.value = ''
+  if (!next) {
+    teamOptions.value = []
+    activeTeam.value = ''
+  }
   identity.value = next
   if (connected) return
   try {
@@ -149,6 +152,8 @@ export const visibleMenus = computed(() =>
 export function permitted(path: string) {
   if (!identity.value) return false
   if (path === '/profile') return connected
+  if (path === '/accounts') return connected && admin.value
+  if (path === '/teams') return connected
   if (path === '/overview') return true
   if (path === '/access') return admin.value && (!connected || hasModule('permission'))
   if (isSystem(path.slice(1))) return connected && allowed(path.slice(1), 'view')
@@ -158,13 +163,59 @@ export function landing() {
   return '/overview'
 }
 
+export async function selectTeam(role: string, id = '') {
+  const owner = identity.value
+  const data = await api<{
+    teams: { id: string; name: string }[]
+    active: string
+    teamRole?: string
+    menus: MenuEntry[]
+    permissions: Record<string, Action[]> | null
+  }>('permissions/context' + (id ? '?team=' + encodeURIComponent(id) : ''))
+  if (identity.value !== owner) return
+  const next = loadMenus(data.menus)
+  if (data.permissions)
+    for (const entry of next) {
+      const grants = data.permissions[entry.key] ?? []
+      entry.grants[role] = actionsFor(entry.key)
+        .map((o) => o.key)
+        .filter((k) => Array.isArray(grants) && grants.includes(k))
+    }
+  teamOptions.value = data.teams
+  activeTeam.value = data.active
+  menus.value = next
+  const title =
+    data.teamRole === 'owner'
+      ? '团队负责人'
+      : data.teamRole === 'manager'
+        ? '团队管理员'
+        : data.active
+          ? '团队成员'
+          : '已登录'
+  if (owner) owner.role = title
+  return title
+}
 export async function syncIdentity() {
-  const user = await api<{ id: string; role: string; client: string }>('auth/me')
-  const profile = profiles.find((p) => p.id === user.role)
+  const user = await api<{ id: string; name?: string; role: string; client: string }>('auth/me')
+  const profile =
+    user.role === 'user'
+      ? { id: 'user', name: '', role: '已登录', description: '' }
+      : profiles.find((p) => p.id === user.role)
   if (!profile || user.client !== 'admin') throw Error('需要后台会话')
-  const remote = hasModule('permission') ? await api<MenuEntry[]>('permissions') : []
-  menus.value = loadMenus(remote)
-  setIdentity({ ...profile, name: user.id })
+  let title = user.role === 'admin' ? '系统管理员' : '已登录'
+  if (hasModule('permission') && user.role !== 'admin')
+    title = (await selectTeam(user.role)) ?? title
+  else {
+    teamOptions.value = []
+    activeTeam.value = ''
+    menus.value = loadMenus(hasModule('permission') ? await api<MenuEntry[]>('permissions') : [])
+  }
+  setIdentity({
+    ...profile,
+    role: title,
+    name: user.name || user.id,
+    account: user.id,
+  })
   const owner = identity.value
   void api<string | null>('auth/avatar')
     .then((png) => {

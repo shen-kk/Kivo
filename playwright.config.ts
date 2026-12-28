@@ -18,7 +18,7 @@ export default defineConfig({
   ].map(([app, port]) => ({
     command:
       app === 'admin'
-        ? 'pnpm --filter @kit/admin exec vite --mode list-tests --port 5193 --strictPort'
+        ? 'pnpm --filter @kit/admin exec vite --mode ui-tests --port 5193 --strictPort'
         : 'pnpm dev:' + app,
     url: 'http://localhost:' + port + (app === 'mock' ? '/openapi.json' : ''),
     reuseExistingServer: !process.env.CI,

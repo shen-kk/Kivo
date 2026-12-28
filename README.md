@@ -10,7 +10,7 @@ npm exec --yes --package=https://shen-kk.github.io/Kivo/create/create-kivo-0.1.0
 
 ![通用工作台](docs/screenshots/overview.png)
 
-[组件使用说明](#公共组件) · [后台权限](apps/docs/admin.md) · [数据表格](docs/screenshots/table.png) · [菜单与权限](docs/screenshots/access.png) · [偏好设置](docs/screenshots/settings.png) · [富文本截图](docs/screenshots/editor.png) · [生成新项目](apps/docs/lists.md)
+[组件使用说明](#公共组件) · [后台权限](apps/docs/admin.md) · [数据表格](apps/docs/components/table.md) · [菜单与权限](docs/screenshots/access.png) · [偏好设置](docs/screenshots/settings.png) · [富文本组件](apps/docs/components/editor.md) · [生成新项目](apps/docs/lists.md)
 
 ## 启动
 
@@ -59,7 +59,7 @@ pnpm dev:admin
 - [ListPage](packages/pro/src/ListPage.vue) 集中管理状态页签、搜索、列、分页、导出和空状态。[useList](packages/pro/src/useList.ts) 处理请求取消、分页、筛选与删除回退。[SchemaForm](packages/pro/src/SchemaForm.vue) 按字段生成表单。
 - 修改 [主题变量](packages/design/src/theme.css) 与 [主题适配](packages/ui/src/AppProvider.vue) 控制 Web 的公共外观。设置面板支持导入导出 JSON、布局、明暗模式、主题色、圆角、字号、阴影、水印、动效和视觉辅助。
 - 在 [插件入口](apps/admin/src/plugins/index.ts) 注册表格操作。项目配置里的 plugins.exportCsv 控制当前页导出。按钮权限只用于前端演示。
-- 可在 apps/admin/.env.local 写入 `VITE_API_BASE=http://localhost:3001/api`，重启后台后接入 Mock。服务提供用户、订单和临时附件示例，进程重启后记录重置、附件清空。新增资源请实现对应接口或传入自己的 Source。正式环境需配置身份认证及后端授权。
+- 可在 apps/admin/.env.local 写入 `VITE_API_BASE=http://localhost:3001/api`，重启后台后接入 Mock。服务提供通用记录和临时附件示例，进程重启后记录重置、附件清空。新增资源请实现对应接口或传入自己的 Source。正式环境需配置身份认证及后端授权。
 
 ## 构建与验证
 

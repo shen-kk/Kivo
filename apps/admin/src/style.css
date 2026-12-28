@@ -10,6 +10,17 @@
   --side: 208px;
   --accent-bg: color-mix(in srgb, var(--primary) 10%, var(--surface));
 }
+.active-team {
+  width: clamp(108px, 14vw, 205px);
+}
+@media (max-width: 600px) {
+  .shell header:has(.active-team) > div:first-child span {
+    display: none;
+  }
+  .shell header:has(.active-team) .quick {
+    display: none;
+  }
+}
 aside {
   display: flex;
   flex-direction: column;
@@ -704,7 +715,7 @@ nav .group-toggle {
     scroll-behavior: auto !important;
   }
 }
-main:has(> .showcase, > .access) {
+main:has(> .access) {
   padding: 8px;
   --gap: 14px;
 }

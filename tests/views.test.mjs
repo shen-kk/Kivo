@@ -45,12 +45,16 @@ test('字典字段仅用于普通选择列且编码有效', () => {
 })
 
 test('标准列表拒绝手写模板、直接引用组件或样式、隐式执行渲染代码和路由冲突', () => {
-  const file = 'users.ts'
-  const code = readFileSync('apps/admin/test-fixtures/users.ts', 'utf8')
-  assert.throws(() => checkView('users.vue', '<template><table /></template>'), /仅接收/)
+  const file = 'records.ts'
+  const code =
+    "import { defineListPage } from '@kit/pro'\nexport default defineListPage({key:'records',title:'记录',entity:'记录',statuses:['正常'],fields: [{key:'name',label:'名称'},{key:'status',label:'状态'}]})"
+  checkView(file, code)
+  assert.throws(() => checkView('records.vue', '<template><table /></template>'), /仅接收/)
   assert.throws(() => checkView('overview.ts', code), /保留/)
   assert.throws(() => checkView('dictionaries.ts', code), /保留/)
-  assert.throws(() => checkView('orders.ts', code), /文件名/)
+  assert.throws(() => checkView('accounts.ts', code), /保留/)
+  assert.throws(() => checkView('teams.ts', code), /保留/)
+  assert.throws(() => checkView('another.ts', code), /文件名/)
   for (const invalid of [
     "import { Table } from 'ant-design-vue'",
     "import { VxeTable } from 'vxe-table'",

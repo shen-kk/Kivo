@@ -3,9 +3,15 @@ import { watch } from 'vue'
 import AntModal from 'ant-design-vue/es/modal'
 defineOptions({ inheritAttrs: false })
 const props = withDefaults(
-  defineProps<{ open: boolean; keyboard?: boolean; draggable?: boolean }>(),
-  { keyboard: true, draggable: true },
+  defineProps<{
+    open: boolean
+    keyboard?: boolean
+    draggable?: boolean
+    size?: 'confirm' | 'form' | 'wide'
+  }>(),
+  { keyboard: true, draggable: true, size: 'form' },
 )
+const widths = { confirm: 480, form: 720, wide: 920 }
 const emit = defineEmits<{ 'update:open': [open: boolean]; cancel: [event: Event] }>()
 let panel: HTMLElement | undefined
 let release: (() => void) | undefined
@@ -32,7 +38,7 @@ function startDrag(e: PointerEvent) {
     e.target.closest('input,textarea,button,a,select,[role=button],[contenteditable=true]')
   )
     return
-  e.preventDefault()
+  // Let the header click blur open dropdowns. CSS handles text selection during dragging.
   release?.()
   panel = modal
   // Read the actual clamped position, including changes caused by viewport resizing.
@@ -81,7 +87,7 @@ watch(
   <AntModal
     centered
     :mask-closable="false"
-    :width="500"
+    :width="widths[size]"
     v-bind="$attrs"
     :open="open"
     :keyboard="keyboard"

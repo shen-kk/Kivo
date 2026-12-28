@@ -1,12 +1,97 @@
 import { test, expect } from '@playwright/test'
+import { defineListPage } from '../packages/pro/src/index'
+
+// Exercise the real shared components with transient records confined to each browser context.
 test.beforeEach(async ({ page }, info) => {
+  if (info.title.startsWith('桌面')) return
+  const statuses = ['已启用', '待审核', '已停用']
+  const pages = ['plain', 'composite'].map((key, index) => {
+    const entity = index ? '组合记录' : '基础记录'
+    return defineListPage({
+      key,
+      entity,
+      title: entity + '管理',
+      statuses,
+      record: index
+        ? {
+            titleKey: 'heading',
+            label: '组合字段',
+            thumbnails: {
+              示例标题:
+                'data:image/svg+xml,' +
+                encodeURIComponent(
+                  '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><circle cx="48" cy="48" r="36" fill="blue"/></svg>',
+                ),
+            },
+          }
+        : undefined,
+      fields: [
+        { key: 'name', label: index ? '记录编号' : '记录名称', min: 220 },
+        ...(index
+          ? [
+              { key: 'category', label: '分类', searchable: true },
+              { key: 'heading', label: '标题', searchable: true },
+              { key: 'amount', label: '金额', type: 'money' as const },
+            ]
+          : [
+              { key: 'email', label: '电子邮箱', type: 'email' as const },
+              {
+                key: 'role',
+                label: '角色',
+                searchable: true,
+                ...(info.title.startsWith('字典字段')
+                  ? { dictionary: 'job_role' }
+                  : { options: ['读者', '撰稿人'] }),
+              },
+              { key: 'category', label: '所属分类', searchable: true, options: ['分类1', '分类2'] },
+            ]),
+        { key: 'status', label: '状态' },
+        { key: 'date', label: '日期', type: 'date', min: 155 },
+      ],
+    })
+  })
+  await page.route(/localhost:5193\/src\/pages\.ts(\?|$)/, (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: 'export const pages = ' + JSON.stringify(pages),
+    }),
+  )
+  await page.addInitScript((statuses) => {
+    if (location.port !== '5193') return
+    for (const [key, length] of [
+      ['plain', 128],
+      ['composite', 86],
+    ] as const) {
+      const cache = 'kit.demo.' + key
+      if (localStorage.getItem(cache) === null)
+        localStorage.setItem(
+          cache,
+          JSON.stringify(
+            Array.from({ length }, (_, i) => ({
+              id: String(10001 + i),
+              name: 'ID-' + i,
+              date: '2026-01-01',
+              status: statuses[i % 3],
+              category: '分类' + (i % 20 === 0 ? 1 : 2),
+              ...(key === 'plain'
+                ? { email: 'record' + i + '@example.org', role: '读者' }
+                : { heading: '示例标题', amount: String(i + 1) }),
+            })),
+          ),
+        )
+    }
+  }, statuses)
   await page.addInitScript(() => {
     if (['5193', '4183'].includes(location.port) && !localStorage.getItem('kit.demo.access.v1'))
       localStorage.setItem(
         'kit.demo.access.v1',
         JSON.stringify([
-          { key: 'users', visible: true },
-          { key: 'orders', visible: true },
+          { key: 'plain', visible: true },
+          {
+            key: 'composite',
+            visible: true,
+            grants: { editor: ['view', 'create', 'edit', 'export'] },
+          },
         ]),
       )
   })
@@ -17,25 +102,25 @@ test.beforeEach(async ({ page }, info) => {
   })
 })
 for (const [key, title, label] of [
-  ['users', '用户', '用户信息'],
-  ['orders', '订单', '订单编号'],
+  ['plain', '基础记录', '记录名称'],
+  ['composite', '组合记录', '记录编号'],
 ]) {
   test(title + '的列表遵循统一交互', async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     await page.goto('/' + key)
     await expect(page.getByRole('heading', { name: title + '管理' })).toBeVisible()
-    const total = key === 'users' ? 128 : 86
+    const total = key === 'plain' ? 128 : 86
     const count = (n: number) => page.getByText('共 ' + n + ' 条记录')
     const query = page.getByPlaceholder('搜索' + title + '信息')
     await expect(count(total)).toBeVisible()
     await page.locator('.ant-pagination-item-2').click()
-    if (key === 'orders') {
+    if (key === 'composite') {
       const row = page.locator('.composite').first()
       await expect(row.locator('img')).toHaveJSProperty('naturalWidth', 96)
-      await expect(row.locator('small')).toContainText('MO')
+      await expect(row.locator('small')).toContainText('ID-')
       await expect(row.locator('b')).not.toBeEmpty()
-      await expect(page.locator('.vxe-table--header').first()).not.toContainText('产品')
+      await expect(page.locator('.vxe-table--header').first()).not.toContainText('标题')
     }
     await page.getByTitle('刷新', { exact: true }).click()
     await expect(page.locator('.ant-pagination-item-active')).toHaveText('2')
@@ -48,10 +133,10 @@ for (const [key, title, label] of [
     await page.getByText('新增' + title, { exact: true }).click()
     const modal = page.getByRole('dialog')
     await modal.getByPlaceholder('请输入' + label).fill('测试记录')
-    if (key === 'users') await modal.getByPlaceholder('请输入电子邮箱').fill('test@example.com')
+    if (key === 'plain') await modal.getByPlaceholder('请输入电子邮箱').fill('test@example.com')
     else {
-      await modal.getByPlaceholder('请输入客户').fill('测试客户')
-      await modal.getByPlaceholder('请输入产品').fill('测试商品')
+      await modal.getByPlaceholder('请输入分类').fill('分类1')
+      await modal.getByPlaceholder('请输入标题').fill('测试商品')
       await modal.getByPlaceholder('请输入金额').fill('29.9')
     }
     await modal.getByRole('button', { name: /保\s*存/ }).click()
@@ -78,9 +163,9 @@ for (const [key, title, label] of [
 }
 test('窄屏导航和列设置', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/users')
+  await page.goto('/plain')
   await page.getByTitle('打开菜单').click()
-  await page.getByTitle('订单管理').click()
+  await page.getByTitle('组合记录管理').click()
   await expect(page.getByText('共 86 条记录')).toBeVisible()
   await page.getByTitle('列设置').click()
   await page.locator('.ant-popover').getByText('金额').click()
@@ -250,9 +335,9 @@ test('桌面独立应用共用账号，按需登录，退出后清除受保护�
   await expect(login.locator('#account')).toBeVisible()
 })
 test('Mock 契约支持增查删', async ({ request }) => {
-  const url = 'http://localhost:3001/api/users'
+  const url = 'http://localhost:3001/api/items'
   const id = crypto.randomUUID()
-  const r = await request.post(url, { data: { id, name: id, status: '正常' } })
+  const r = await request.post(url, { data: { id, name: id, status: '已启用' } })
   expect(r.ok()).toBeTruthy()
   const page = await (await request.get(url + '?q=' + id)).json()
   expect(page.total).toBe(1)
@@ -260,7 +345,7 @@ test('Mock 契约支持增查删', async ({ request }) => {
   expect((await request.get(url + '?size=0')).status()).toBe(400)
 })
 test('角色切换统一控制增删改和插件', async ({ page }) => {
-  await page.goto('/users')
+  await page.goto('/plain')
   const download = page.waitForEvent('download')
   await page.getByTitle('导出当前页').click()
   expect((await download).suggestedFilename()).toContain('第1页')
@@ -270,23 +355,23 @@ test('角色切换统一控制增删改和插件', async ({ page }) => {
   await page.locator('#password').fill('123456')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page).toHaveURL(/\/overview$/)
-  await page.getByTitle('用户管理').click()
+  await page.getByTitle('基础记录管理').click()
   await expect(page.getByText('共 128 条记录')).toBeVisible()
-  await expect(page.getByText('新增用户')).toHaveCount(0)
+  await expect(page.getByText('新增基础记录')).toHaveCount(0)
   await expect(page.getByTitle('导出当前页')).toHaveCount(0)
-  await page.getByTitle('订单管理').click()
-  await expect(page.getByText('新增订单')).toBeVisible()
+  await page.getByTitle('组合记录管理').click()
+  await expect(page.getByText('新增组合记录')).toBeVisible()
   await expect(page.getByTitle('导出当前页')).toBeVisible()
   await expect(page.locator('.remove')).toHaveCount(0)
   await expect(page.locator('.edit').first()).toBeVisible()
 })
 test('主题和密度跨页面生效', async ({ page }) => {
-  await page.goto('/users')
+  await page.goto('/plain')
   await page.getByTitle('切换表格密度').click()
   await page.getByTitle('配置外观').click()
   await page.getByRole('button', { name: '#7452d8' }).click()
   await page.keyboard.press('Escape')
-  await page.getByTitle('订单管理').click()
+  await page.getByTitle('组合记录管理').click()
   await expect(page.getByText('共 86 条记录')).toBeVisible()
   await expect
     .poll(() =>
@@ -302,8 +387,8 @@ test('主题和密度跨页面生效', async ({ page }) => {
     .toBe('#7452d8')
 })
 for (const [key, first, second] of [
-  ['users', '正常', '未激活'],
-  ['orders', '已完成', '处理中'],
+  ['plain', '已启用', '待审核'],
+  ['composite', '已启用', '待审核'],
 ]) {
   test(key + ' 读取失败可重试，状态页签与查询联动，删除末页唯一条目自动回退', async ({ page }) => {
     const cache = 'kit.demo.' + key
@@ -342,7 +427,7 @@ for (const [key, first, second] of [
 }
 
 test('列表删除确认共用危险按钮，操作并排且可取消', async ({ page }) => {
-  await page.goto('/users')
+  await page.goto('/plain')
   await page.getByRole('button', { name: '删除', exact: true }).first().click()
   const modal = page.getByRole('dialog')
   const cancel = modal.getByRole('button', { name: '取消' })
@@ -362,8 +447,8 @@ test('列表删除确认共用危险按钮，操作并排且可取消', async ({
 })
 
 for (const [key, entity, field] of [
-  ['users', '用户', '用户信息'],
-  ['orders', '订单', '订单编号'],
+  ['plain', '基础记录', '记录名称'],
+  ['composite', '组合记录', '记录编号'],
 ]) {
   test(entity + '编辑校验紧随字段、聚焦首错并独立清除', async ({ page }) => {
     await page.goto('/' + key)
@@ -373,10 +458,10 @@ for (const [key, entity, field] of [
     const first = modal.getByPlaceholder('请输入' + field)
     await expect(first).toBeFocused()
     await expect(first).toHaveAccessibleDescription('请输入' + field)
-    const other = modal.getByPlaceholder(key === 'users' ? '请输入电子邮箱' : '请输入金额')
+    const other = modal.getByPlaceholder(key === 'plain' ? '请输入电子邮箱' : '请输入金额')
     await other.fill('wrong')
     await expect(other).toHaveAccessibleDescription(
-      key === 'users' ? '请输入有效的邮箱地址' : '请输入非负金额，最多两位小数',
+      key === 'plain' ? '请输入有效的邮箱地址' : '请输入非负金额，最多两位小数',
     )
     await first.fill('示例')
     await expect(first).toHaveAttribute('aria-invalid', 'false')
@@ -441,11 +526,6 @@ for (const [key, entity, field] of [
   })
 }
 test('字典字段共用一次读取，列表和详情显示名称，编辑与筛选使用稳定值', async ({ page }) => {
-  await page.route(/\/test-fixtures\/users\.ts(\?|$)/, async (route) => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace(/options:\s*roles\b/, 'dictionary: "job_role"')
-    await route.fulfill({ response, body })
-  })
   let reads = 0
   await page.route('**/api/v1/auth/dictionaries/job_role', (route) => {
     reads++
@@ -461,23 +541,23 @@ test('字典字段共用一次读取，列表和详情显示名称，编辑与�
   })
   await page.addInitScript(() =>
     localStorage.setItem(
-      'kit.demo.users',
+      'kit.demo.plain',
       JSON.stringify([
         {
           id: '1',
           role: 'retired',
           name: '小梁',
           email: 'liang@example.org',
-          status: '正常',
-          department: '产品研发部',
+          status: '已启用',
+          category: '分类1',
           date: '2026-01-02',
         },
       ]),
     ),
   )
-  await page.goto('/users')
+  await page.goto('/plain')
   await expect(page.locator('.sheet').getByText('旧岗位').first()).toBeVisible()
-  await page.getByTitle('查看用户详情').first().click()
+  await page.getByTitle('查看基础记录详情').first().click()
   await expect(page.locator('.ant-drawer dd').getByText('旧岗位')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '编辑', exact: true }).first().click()
@@ -490,7 +570,7 @@ test('字典字段共用一次读取，列表和详情显示名称，编辑与�
   await modal.getByRole('button', { name: '保存' }).click()
   await expect(modal).toBeHidden()
   expect(
-    await page.evaluate(() => JSON.parse(localStorage.getItem('kit.demo.users')!)[0].role),
+    await page.evaluate(() => JSON.parse(localStorage.getItem('kit.demo.plain')!)[0].role),
   ).toBe('writer')
   await expect(page.locator('.sheet').getByText('撰稿人').first()).toBeVisible()
   await page.getByRole('button', { name: '展开', exact: true }).click()
@@ -506,10 +586,10 @@ test('字典字段共用一次读取，列表和详情显示名称，编辑与�
 })
 
 test('展开查询，收起仍保留条件，重置清空条件', async ({ page, request }) => {
-  await page.goto('/orders')
+  await page.goto('/composite')
   await page.getByRole('button', { name: '展开', exact: true }).click()
-  const customer = page.getByPlaceholder('请输入客户')
-  await customer.fill('陈思远')
+  const customer = page.getByPlaceholder('请输入分类')
+  await customer.fill('分类1')
   await page.getByRole('button', { name: '查询', exact: true }).click()
   await expect(page.locator('.sheet footer')).toContainText('共 5 条记录')
   await page.getByRole('button', { name: '收起', exact: true }).click()
@@ -518,22 +598,22 @@ test('展开查询，收起仍保留条件，重置清空条件', async ({ page,
   await page.getByTitle('显示搜索').click()
   await page.getByRole('button', { name: '重置', exact: true }).click()
   await expect(page.locator('.sheet footer')).toContainText('共 86 条记录')
-  const result = await request.get('http://localhost:3001/api/orders', {
-    params: { 'filter[customer]': '陈思远' },
+  const result = await request.get('http://localhost:3001/api/items', {
+    params: { 'filter[category]': '分类1' },
   })
   expect((await result.json()).total).toBe(5)
 })
 
 test('登录回到目标页面，角色授权同时限制菜单、路由和工作台', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/orders')
+  await page.goto('/composite')
   await expect(page.getByRole('heading', { name: '登录工作空间' })).toBeVisible()
   await page.locator('#account').fill('admin')
   await page.locator('#password').fill('123456')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByText('共 86 条记录')).toBeVisible()
   await page.getByTitle('菜单与权限').click()
-  await page.locator('.options').filter({ hasText: '用户管理' }).getByText('查看').click()
+  await page.locator('.options').filter({ hasText: '基础记录管理' }).getByText('查看').click()
   await page.getByText('保存更改').click()
   await expect(page.getByText('菜单与角色权限已更新')).toBeVisible()
   await page.locator('.identity').click()
@@ -542,13 +622,13 @@ test('登录回到目标页面，角色授权同时限制菜单、路由和工�
   await page.locator('#password').fill('123456')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page).toHaveURL(/\/overview$/)
-  await expect(page.locator('.actions').getByText('订单管理')).toBeVisible()
-  await expect(page.getByTitle('用户管理')).toHaveCount(0)
-  await page.goto('/users')
+  await expect(page.locator('.actions').getByText('组合记录管理')).toBeVisible()
+  await expect(page.getByTitle('基础记录管理')).toHaveCount(0)
+  await page.goto('/plain')
   await expect(page).toHaveURL(/\/overview$/)
   await page.reload()
-  await expect(page.locator('.actions').getByText('订单管理')).toBeVisible()
-  await expect(page.locator('.actions').getByText('用户管理')).toHaveCount(0)
+  await expect(page.locator('.actions').getByText('组合记录管理')).toBeVisible()
+  await expect(page.locator('.actions').getByText('基础记录管理')).toHaveCount(0)
   await expect(page.getByTitle('菜单与权限')).toHaveCount(0)
   await page.locator('.identity').click()
   await page.getByText('退出登录').click()
@@ -556,8 +636,8 @@ test('登录回到目标页面，角色授权同时限制菜单、路由和工�
 })
 
 for (const [key, entity, other, field, before] of [
-  ['users', '用户', '订单', '所属部门', '角色'],
-  ['orders', '订单', '用户', '金额', '客户'],
+  ['plain', '基础记录', '组合记录', '所属分类', '角色'],
+  ['composite', '组合记录', '基础记录', '金额', '分类'],
 ]) {
   test(entity + '详情、调整列顺序、选中导出与标签状态', async ({ page }) => {
     await page.goto('/' + key)

@@ -256,6 +256,13 @@ const color = (tone: string) => (tone === 'default' ? 'var(--muted)' : 'var(--' 
     <Modal
       v-if="dialog"
       open
+      :size="
+        ['drop', 'remove'].includes(dialog)
+          ? 'confirm'
+          : ['batch', 'sort', 'usage'].includes(dialog)
+            ? 'wide'
+            : 'form'
+      "
       :title="titles[dialog]"
       :closable="!saving"
       :keyboard="!saving"

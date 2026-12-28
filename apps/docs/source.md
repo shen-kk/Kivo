@@ -15,10 +15,10 @@
 ## 请求示例
 
 ```http
-GET /api/orders?page=1&size=10&q=MO&status=已完成&filter[customer]=陈思远
+GET /api/items?page=1&size=10&q=记录&status=已启用&filter[category]=分类1
 ```
 
-页码从 1 开始，单页 1 到 100 条。按状态精确匹配，关键词在记录所有字段内搜索。`filter[字段名]` 按列匹配，各条件取交集。`POST /api/orders` 根据 id 保存，`DELETE /api/orders/{id}` 删除。
+页码从 1 开始，单页 1 到 100 条。按状态精确匹配，关键词在记录所有字段内搜索。`filter[字段名]` 按列匹配，各条件取交集。`POST /api/items` 根据 id 保存，`DELETE /api/items/{id}` 删除。
 
 ## 自定义接口
 
@@ -30,4 +30,4 @@ import { makeSource } from '@kit/data'
 export const source = makeSource('products', ['在售', '下架'], '/api')
 ```
 
-当前 Mock 只提供 users 和 orders，重启清空变更。正式服务需自行处理鉴权和后端校验。
+当前 Mock 提供通用列表 items 和临时附件，重启清空变更。正式服务需自行处理鉴权和后端校验。

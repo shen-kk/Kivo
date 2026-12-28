@@ -8,7 +8,7 @@ import Workbench from './Workbench.vue'
 import SiteView from './SiteView.vue'
 import { openInBrowser, sites } from './sites'
 import SiteImport from './SiteImport.vue'
-import { account, adminRequest, avatar, role, logout, signingOut } from './session'
+import { account, adminRequest, avatar, role, logout, signingOut, displayName } from './session'
 import WindowControls from './WindowControls.vue'
 import { localApps } from './localApps'
 import { catalog, assistantName } from './catalog'
@@ -366,11 +366,11 @@ function reset() {
           <template v-else>
             <i :title="account + ' · ' + role"
               ><img v-if="avatar" :src="avatar" alt="" /><template v-else>{{
-                account[0].toUpperCase()
+                (displayName || account)[0].toUpperCase()
               }}</template></i
             >
             <span :title="account"
-              >{{ account }}<small>{{ role }}</small></span
+              >{{ displayName || account }}<small>{{ role }}</small></span
             >
             <button aria-label="退出登录" title="退出登录" :disabled="signingOut" @click="logout">
               <LogOut :size="16" />
@@ -643,7 +643,7 @@ function reset() {
       v-model:open="confirmReset"
       title="恢复默认设置"
       ok-text="确认恢复"
-      :width="410"
+      size="confirm"
       @ok="reset"
     >
       将重置外观、界面显示和助手偏好，网址应用将改用外部浏览器打开。已添加的应用会保留。

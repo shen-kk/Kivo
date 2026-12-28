@@ -175,6 +175,18 @@ export async function createServer(modules: string[] = config.modules) {
       for (const method of ['post', 'put', 'patch', 'delete', 'get'] as const) {
         const operation = entry[method]
         if (!operation) continue
+        if (
+          modules.includes('permission') &&
+          /^\/api\/v1\/admin\/(dictionaries|database|logs|upload)(\/|$)/.test(path)
+        ) {
+          ;(operation.parameters ??= []).push({
+            in: 'query',
+            name: 'team',
+            required: false,
+            description: '当前团队 ID。已加入采用菜单方案的团队时，非系统管理员必须指定所属团队。',
+            schema: { type: 'string', format: 'uuid' },
+          })
+        }
         if (method !== 'get')
           (operation.parameters ??= []).push({
             in: 'header',

@@ -28,7 +28,7 @@
 record: {
   titleKey: 'product',
   label: '商品信息',
-  thumbnails: { '团队版年付': '/plans/team.svg' },
+  thumbnails: { '样品': '/images/sample.png' },
 }
 ```
 

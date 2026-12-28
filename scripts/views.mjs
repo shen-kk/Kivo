@@ -9,7 +9,6 @@ export function checkView(entry, code) {
   }
   if (
     !/^[a-z][a-z0-9-]*\.ts$/.test(entry) ||
-    entry.startsWith('demo-') ||
     [
       'settings.ts',
       'logs.ts',
@@ -18,10 +17,12 @@ export function checkView(entry, code) {
       'login.ts',
       'access.ts',
       'dictionaries.ts',
+      'accounts.ts',
+      'teams.ts',
     ].includes(entry)
   )
     fail(
-      '标准列表仅接收 .ts 配置，settings、logs、profile、overview、login、access 和 dictionaries 为系统保留',
+      '标准列表仅接收 .ts 配置，settings、logs、profile、overview、login、access、accounts、teams 和 dictionaries 为系统保留',
     )
   const file = ts.createSourceFile(entry, code, ts.ScriptTarget.Latest, true)
   const names = new Set()

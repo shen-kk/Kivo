@@ -20,18 +20,20 @@ test('工作台直达时不预载表格引擎', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '快捷入口' })).toBeVisible()
   expect(urls.some((url) => url.includes('/grid-'))).toBe(false)
 })
-test('官网预览岛可切换订单，窄屏无横向溢出', async ({ page }) => {
+test('官网预览可切换权限方案，窄屏无横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('http://127.0.0.1:4184', { waitUntil: 'networkidle' })
-  await page.getByRole('button', { name: '订单管理' }).click()
-  await expect(page.getByText('MO202600001')).toBeVisible()
+  await page.getByRole('button', { name: '权限方案' }).click()
+  await expect(page.getByText('内容维护')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 test('桌面端产物和 Nitro 产物可独立运行', async ({ page, request }) => {
   await page.goto('http://127.0.0.1:4186')
   await expect(page.getByRole('main', { name: '工作台' })).toBeVisible()
-  const res = await request.get('http://127.0.0.1:4185/api/orders?size=2')
+  const res = await request.get('http://127.0.0.1:4185/api/items?size=2')
   expect((await res.json()).items.length).toBe(2)
+  for (const key of ['users', 'orders'])
+    expect((await request.get('http://127.0.0.1:4185/api/' + key)).status()).toBe(404)
 })
 
 test('组件文档的 15 个示例独立运行，含实际表单校验与表格', async ({ page }) => {
@@ -64,7 +66,7 @@ test('组件文档的 15 个示例独立运行，含实际表单校验与表格'
     await expect(page.locator('details pre').first()).toContainText('import')
     if (demo === 'form') {
       await frame.getByRole('button', { name: '保存' }).click()
-      await expect(frame.getByText('请输入订单编号')).toBeVisible()
+      await expect(frame.getByText('请输入记录编号')).toBeVisible()
     }
     if (demo === 'table') {
       await expect(frame.getByText('共 13 条记录')).toBeVisible()
@@ -399,15 +401,18 @@ test('通用工作台默认无业务入口，系统分组可折叠，权限矩�
     .toBeLessThanOrEqual(1)
 })
 
-test('切换语言和主题后刷新保留偏好', async ({ page }) => {
+test('切换语言和主题后刷新保留偏好', async ({ page }, info) => {
   await page.goto('/overview')
   await page.getByLabel('中文 / English').click()
   await expect(page.getByText('Shortcuts')).toBeVisible()
   await page.reload()
   await expect(page.getByText('Shortcuts')).toBeVisible()
   await page.getByLabel('中文 / English').click()
+  await expect(page.getByRole('heading', { name: '快捷入口' })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('overview.png'), animations: 'disabled' })
   await page.getByTitle('配置外观').click()
   await page.locator('.prefs').getByRole('button', { name: '18', exact: true }).click()
+  await page.screenshot({ path: info.outputPath('settings.png'), animations: 'disabled' })
   await page.reload()
   await expect
     .poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--radius')))

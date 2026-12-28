@@ -29,6 +29,400 @@ process.env.DATABASE_URL =
   process.env.KIVO_TEST_PG || 'postgres://reader:private-test@db.example:5433/kivo?secret=hidden'
 test.after(() => rmSync(dir, { recursive: true, force: true }))
 test(
+  '系统账号、团队隔离、多级授权、并发冲突与旧会话撤销',
+  {
+    skip: !JSON.parse(
+      readFileSync(new URL('../../project.config.json', import.meta.url)),
+    ).server.modules.includes('auth'),
+  },
+  async () => {
+    const old = process.env.KIVO_SQLITE_PATH
+    process.env.KIVO_SQLITE_PATH = 'teams.sqlite'
+    if (!process.env.KIVO_TEST_PG) {
+      const { DatabaseSync } = await import('node:sqlite')
+      const db = new DatabaseSync(join(dir, 'teams.sqlite'))
+      db.exec(
+        'create table kivo_accounts (id text primary key,role text not null,salt text not null,secret text not null);create table kivo_sessions (id text primary key,digest text unique not null,account text not null references kivo_accounts(id),client text not null,expires bigint not null)',
+      )
+      db.exec(
+        'create table kivo_teams(id text primary key,name text not null,archived integer not null default 0,revision text not null,structure text not null)',
+      )
+      db.prepare('insert into kivo_teams values(?,?,0,?,?)').run(
+        crypto.randomUUID(),
+        '旧版团队',
+        crypto.randomUUID(),
+        JSON.stringify({
+          groups: [],
+          members: ['admin', 'viewer'].map((account) => ({
+            account,
+            role: 'manager',
+            groups: [],
+            allow: [],
+            deny: [],
+          })),
+          plans: [
+            {
+              id: crypto.randomUUID(),
+              name: '旧版方案',
+              accounts: ['admin', 'viewer'],
+              groups: [],
+              pages: [{ key: 'logs', actions: ['view'] }],
+            },
+          ],
+        }),
+      )
+      db.close()
+    }
+    const withPlans = JSON.parse(
+      readFileSync(new URL('../../project.config.json', import.meta.url)),
+    ).server.modules.includes('permission')
+    const modules = withPlans ? ['database', 'auth', 'permission'] : ['database', 'auth']
+    let app = await createServer(modules)
+    try {
+      const paths = (await app.inject('/openapi.json')).json().paths
+      assert(paths['/api/v1/admin/teams/{id}'].put.responses[409])
+      const call = async (cookie, method, path, payload, status = 200) => {
+        const r = await app.inject({
+          url: '/api/v1/' + path,
+          method,
+          payload,
+          headers: { 'x-kivo-request': '1', ...(cookie ? { cookie } : {}) },
+        })
+        assert.equal(r.statusCode, status, method + ' ' + path + ' ' + r.statusCode)
+        return r.cookies[0] ? 'kivo_session=' + r.cookies[0].value : r.json().data
+      }
+      const login = (account, pass = password, status = 201) =>
+        call(null, 'POST', 'auth/login', { account, password: pass, client: 'admin' }, status)
+      const admin = await login('admin')
+      const accounts = 'admin/accounts',
+        teams = 'admin/teams'
+      if (!process.env.KIVO_TEST_PG) {
+        const oldTeam = (await call(admin, 'GET', teams)).find((t) => t.name === '旧版团队')
+        const legacy = await call(admin, 'GET', teams + '/' + oldTeam.id)
+        assert.deepEqual(
+          legacy.members.map((m) => m.account),
+          ['viewer'],
+        )
+        assert.deepEqual(legacy.plans[0].accounts, ['viewer'])
+        await call(admin, 'PUT', teams + '/' + oldTeam.id, {
+          action: 'archive',
+          archived: true,
+          revision: legacy.revision,
+        })
+      }
+      const account = { id: 'designer', name: '设计师', teamName: '工作室', password }
+      await call(null, 'GET', accounts, undefined, 401)
+      const { team } = await call(admin, 'POST', accounts, account, 201)
+      await call(admin, 'POST', accounts, account, 409)
+      await call(admin, 'POST', accounts, { ...account, id: 'bad/id' }, 400)
+      const person = await login('designer'),
+        viewer = await login('viewer')
+      assert.equal((await call(person, 'GET', 'auth/me')).name, account.name)
+      await call(person, 'GET', accounts, undefined, 403)
+      await call(person, 'POST', teams, { name: '无权创建' }, 403)
+      const directory = await call(admin, 'GET', accounts)
+      assert(!JSON.stringify(directory).match(/secret|salt|password/))
+      const edit = { name: '设计师', revision: 0, enabled: false }
+      const home = teams + '/' + team
+      const details = () => call(person, 'GET', home)
+      assert.equal((await details()).owner, 'designer')
+      assert.equal((await call(admin, 'GET', teams)).filter((t) => t.name === '工作室').length, 1)
+      const memberAccount = {
+        id: 'worker',
+        name: '同事',
+        password,
+        team,
+        revision: (await details()).revision,
+        groups: [],
+      }
+      await call(viewer, 'POST', accounts, memberAccount, 403)
+      await call(person, 'POST', accounts, memberAccount, 201)
+      await call(person, 'POST', accounts, { ...memberAccount, id: 'stale' }, 409)
+      const worker = await login('worker')
+      const second = await call(
+        admin,
+        'POST',
+        accounts,
+        { ...account, id: 'lead2', teamName: '分部' },
+        201,
+      )
+      const lead2 = await login('lead2')
+      await call(
+        lead2,
+        'POST',
+        accounts,
+        { ...memberAccount, id: 'another', revision: (await details()).revision },
+        403,
+      )
+      await call(lead2, 'PUT', accounts + '/worker/password', { revision: 0, password }, 403)
+      const secondPath = teams + '/' + second.team
+      await call(
+        admin,
+        'PUT',
+        secondPath,
+        {
+          revision: (await call(admin, 'GET', secondPath)).revision,
+          action: 'add',
+          member: { account: 'worker', role: 'member', allow: [], deny: [], groups: [] },
+        },
+        403,
+      )
+      await call(admin, 'PUT', accounts + '/worker/password', { revision: 0, password }, 403)
+      await call(admin, 'PUT', accounts + '/worker', edit, 403)
+      await call(person, 'POST', accounts, { ...memberAccount, id: 'another', role: 'admin' }, 400)
+      assert(!(await call(admin, 'GET', accounts)).some((a) => a.id === 'worker'))
+      await call(viewer, 'PUT', accounts + '/worker', edit, 403)
+      await call(person, 'PUT', accounts + '/viewer/password', { revision: 0, password }, 403)
+      await call(worker, 'POST', accounts, account, 403)
+      if (withPlans) {
+        const grant = async (who, cmd, status = 200) =>
+          call(who, 'PUT', home, { revision: (await details()).revision, ...cmd }, status)
+        const plan = {
+          name: '查看字典',
+          groups: [],
+          accounts: [],
+          pages: [{ key: 'dictionaries', actions: ['view'] }],
+        }
+        await grant(person, { action: 'plan', plan }, 403)
+        await grant(admin, { action: 'plan', plan })
+        await grant(
+          person,
+          {
+            action: 'plan',
+            plan: {
+              ...plan,
+              name: '编辑',
+              pages: [{ key: 'dictionaries', actions: ['view', 'edit'] }],
+            },
+          },
+          403,
+        )
+        await grant(person, { action: 'group', group: { name: '设计', parent: null, grants: [] } })
+        const parent = (await details()).groups[0].id
+        await grant(person, { action: 'group', group: { name: '插画', parent, grants: [] } })
+        await grant(person, {
+          action: 'assign',
+          id: (await details()).groups[1].id,
+          accounts: ['worker'],
+        })
+        await grant(person, { action: 'plan', plan: { ...plan, name: '只读', groups: [parent] } })
+        await call(worker, 'GET', 'admin/dictionaries', undefined, 403)
+        await call(worker, 'GET', 'admin/dictionaries?team=' + team)
+        await call(worker, 'POST', 'admin/dictionaries?team=' + team, {}, 403)
+        const scope = await call(worker, 'GET', 'permissions/context')
+        assert.equal(scope.teamRole, 'member')
+        assert.equal((await call(person, 'GET', 'permissions/context')).teamRole, 'owner')
+        await call(worker, 'GET', 'permissions/context?team=' + second.team, undefined, 403)
+        assert.deepEqual(scope.permissions.dictionaries, ['view'])
+        await grant(admin, {
+          action: 'plan',
+          plan: {
+            ...plan,
+            name: '个人',
+            accounts: [],
+            pages: [{ key: 'logs', actions: ['view'] }],
+          },
+        })
+        const systemPlan = (await details()).plans.find((p) => p.name === '个人')
+        const direct = {
+          action: 'plan',
+          id: systemPlan.id,
+          plan: { ...plan, name: '个人', accounts: ['worker'], pages: systemPlan.pages },
+        }
+        await grant(admin, direct, 403)
+        await grant(person, direct)
+        assert.deepEqual((await call(worker, 'GET', 'permissions/context')).permissions.logs, [
+          'view',
+        ])
+        await grant(admin, { action: 'deletePlan', id: (await details()).plans[0].id })
+        await call(worker, 'GET', 'admin/dictionaries?team=' + team, undefined, 403)
+      }
+      await call(admin, 'PUT', accounts + '/admin', edit, 403)
+      const path = teams + '/' + (await call(admin, 'POST', teams, { name: '设计团队' }, 201)).id
+      const other = teams + '/' + (await call(admin, 'POST', teams, { name: '另一团队' }, 201)).id
+      const read = (who) => call(who, 'GET', path)
+      const write = async (cmd, who = lead2, status = 200) =>
+        call(who, 'PUT', path, { revision: (await read(admin)).revision, ...cmd }, status)
+      await call(viewer, 'GET', path, undefined, 403)
+      const group = (name, parent, grants) => ({ action: 'group', group: { name, parent, grants } })
+      const blank = await read(admin)
+      assert.deepEqual(blank.members, [])
+      assert.equal(blank.manager, false)
+      assert.deepEqual(blank.rights, ['view'])
+      await write(group('测试', null, []), admin, 403)
+      await write({ action: 'owner', account: 'admin' }, admin, 400)
+      await write({ action: 'owner', account: 'worker' }, admin, 400)
+      await write({ action: 'owner', account: 'designer' }, admin)
+      await write({ action: 'owner', account: 'lead2' }, admin)
+      const first = await read(admin)
+      await write(group('设计部', null, ['add', 'rename']))
+      await write({ action: 'rename', revision: first.revision, name: '过期写入' }, admin, 409)
+      const parent = (await read(admin)).groups[0].id
+      await write(group('视觉组', parent, ['createGroup']))
+      await write(group('项目组', null, ['view']))
+      const [, child, project] = (await read(admin)).groups
+      await write({ ...group('设计部', child.id, []), id: parent }, lead2, 400)
+      await write({ action: 'deleteGroup', id: parent }, lead2, 400)
+      const member = {
+        account: 'designer',
+        role: 'guest',
+        groups: [child.id, project.id],
+        allow: ['remove'],
+        deny: ['rename'],
+      }
+      await write({ action: 'edit', member }, admin, 403)
+      await write({ action: 'edit', member })
+      assert.equal((await call(person, 'GET', teams)).length, 2)
+      if (withPlans)
+        await call(
+          worker,
+          'GET',
+          'admin/dictionaries?team=' + path.split('/').pop(),
+          undefined,
+          403,
+        )
+      await call(person, 'GET', other, undefined, 403)
+      const info = await read(person)
+      assert.deepEqual(info.rights.sort(), ['add', 'createGroup', 'remove', 'view'])
+      await write({ action: 'rename', name: '改名' }, person, 403)
+      await write(
+        { action: 'edit', member: { ...member, role: 'manager', allow: [], deny: [] } },
+        person,
+        403,
+      )
+      await write({ action: 'remove', account: 'lead2' }, person, 403)
+      await write(group('新分组', null, ['rename']), person, 403)
+      await write(group('新分组', null, []), person)
+      const guest = { account: 'viewer', role: 'guest', groups: [], allow: [], deny: [] }
+      await write({ action: 'add', member: guest }, person, 403)
+      await write({ action: 'owner', account: 'viewer' }, admin)
+      await write({ action: 'owner', account: 'lead2' }, admin)
+      await write({ action: 'edit', member: guest })
+      assert.deepEqual(
+        (await read(viewer)).members.map((m) => m.account),
+        ['viewer'],
+      )
+      const assign = { action: 'assign', id: child.id, accounts: ['viewer', 'designer'] }
+      await write(assign, person, 403)
+      await write({ ...assign, accounts: ['viewer', 'unknown'] }, lead2, 400)
+      assert.deepEqual((await read(viewer)).rights, [])
+      await write(assign)
+      assert((await read(viewer)).rights.includes('rename'))
+      assert(!(await read(person)).rights.includes('rename'))
+      assert.equal(
+        (await read(person)).members.find((m) => m.account === 'designer').groups.length,
+        2,
+      )
+      await write({ action: 'remove', account: 'viewer' }, person)
+      await call(viewer, 'GET', path, undefined, 403)
+      const lead = { ...guest, role: 'manager' }
+      await write({ action: 'owner', account: 'viewer' }, admin)
+      await write({ action: 'owner', account: 'lead2' }, admin)
+      assert.equal((await read(viewer)).manager, true)
+      await call(viewer, 'GET', accounts, undefined, 403)
+      await call(viewer, 'GET', other, undefined, 403)
+      await write({ action: 'archive', archived: true }, viewer, 403)
+      await write({ action: 'edit', member: { ...lead, account: 'designer' } }, viewer, 403)
+      await write({ action: 'edit', member: { ...member, deny: ['add'] } }, viewer)
+      assert(!(await read(person)).rights.includes('add'))
+      await write({ action: 'edit', member }, viewer)
+      const otherTeam = await call(admin, 'GET', other)
+      await call(admin, 'PUT', other, {
+        revision: otherTeam.revision,
+        action: 'owner',
+        account: 'viewer',
+      })
+      await call(admin, 'PUT', other, {
+        revision: (await call(admin, 'GET', other)).revision,
+        action: 'owner',
+        account: 'lead2',
+      })
+      await call(lead2, 'PUT', other, {
+        revision: (await call(admin, 'GET', other)).revision,
+        action: 'edit',
+        member: guest,
+      })
+      assert.equal((await call(viewer, 'GET', other)).manager, false)
+      await call(
+        viewer,
+        'PUT',
+        other,
+        {
+          revision: (await call(viewer, 'GET', other)).revision,
+          action: 'rename',
+          name: '越权修改',
+        },
+        403,
+      )
+      await write({ action: 'remove', account: 'viewer' })
+      assert.deepEqual(
+        (await call(viewer, 'GET', teams)).map((t) => t.id),
+        [otherTeam.id],
+      )
+      const revision = (await read(admin)).revision
+      const race = await Promise.all(
+        ['a', 'b'].map((name) =>
+          app.inject({
+            url: '/api/v1/' + path,
+            method: 'PUT',
+            headers: { cookie: lead2, 'x-kivo-request': '1' },
+            payload: { action: 'rename', revision, name },
+          }),
+        ),
+      )
+      assert.deepEqual(race.map((r) => r.statusCode).sort(), [200, 409])
+      await app.close()
+      app = await createServer(modules)
+      assert((await read(person)).rights.includes('add'))
+      await write({ action: 'archive', archived: true }, admin)
+      await call(person, 'GET', path, undefined, 403)
+      await write({ action: 'archive', archived: false }, admin)
+      await call(admin, 'PUT', accounts + '/designer', edit)
+      await login('designer', password, 401)
+      await call(admin, 'PUT', accounts + '/designer', { ...edit, enabled: true }, 409)
+      await call(admin, 'PUT', accounts + '/designer', { ...edit, enabled: true, revision: 1 })
+      await call(person, 'GET', 'auth/me', undefined, 401)
+      const another = await login('designer')
+      await call(
+        admin,
+        'PUT',
+        accounts + '/designer',
+        {
+          ...edit,
+          enabled: true,
+          role: 'admin',
+          revision: 2,
+        },
+        400,
+      )
+      await call(another, 'GET', 'auth/me')
+      const replacement = randomBytes(20).toString('hex')
+      await call(admin, 'PUT', accounts + '/designer/password', {
+        revision: 2,
+        password: replacement,
+      })
+      await call(another, 'GET', 'auth/me', undefined, 401)
+      await login('designer', password, 401)
+      const current = await login('designer', replacement)
+      assert.equal((await call(current, 'GET', 'auth/sessions')).length, 1)
+      assert.equal((await read(current)).manager, false)
+      const employee = accounts + '/worker'
+      const renewed = randomBytes(20).toString('hex')
+      await call(current, 'PUT', employee + '/password', { revision: 0, password: renewed })
+      await call(worker, 'GET', 'auth/me', undefined, 401)
+      const freshWorker = await login('worker', renewed)
+      await call(current, 'PUT', employee, { revision: 1, name: '同事', enabled: false })
+      await call(freshWorker, 'GET', 'auth/me', undefined, 401)
+      await call(current, 'PUT', employee, { revision: 2, name: '同事', enabled: true })
+      await call(freshWorker, 'GET', 'auth/me', undefined, 401)
+      await login('worker', renewed)
+    } finally {
+      await app.close()
+      process.env.KIVO_SQLITE_PATH = old
+    }
+  },
+)
+test(
   '业务写入只接受字典中已启用的选项值',
   {
     skip: !JSON.parse(

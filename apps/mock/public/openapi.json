@@ -14,8 +14,7 @@
           "schema": {
             "type": "string",
             "enum": [
-              "users",
-              "orders"
+              "items"
             ]
           }
         }
@@ -56,7 +55,7 @@
           {
             "name": "filter",
             "in": "query",
-            "description": "按列筛选，各条件同时满足，忽略大小写并按包含关系匹配。例如 filter[department]=产品研发部。",
+            "description": "按列筛选，各条件同时满足，忽略大小写并按包含关系匹配。例如 filter[category]=分类1。",
             "style": "deepObject",
             "explode": true,
             "schema": {
@@ -144,8 +143,7 @@
           "schema": {
             "type": "string",
             "enum": [
-              "users",
-              "orders"
+              "items"
             ]
           }
         },

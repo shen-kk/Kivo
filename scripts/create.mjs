@@ -23,7 +23,6 @@ const excluded = new Set([
   '.idea',
   '.hbuilderx',
   'test-results',
-  'test-fixtures',
 ])
 const filter = (path) =>
   !excluded.has(basename(path)) &&

@@ -1,7 +1,13 @@
 import { files } from '../../src/files'
 import { createError, defineEventHandler, getQuery, getRouterParam, readBody, handleCors } from 'h3'
-import { seed, search, save, userStatuses, orderStatuses, type Item } from '@kit/data'
-const db = new Map(['users', 'orders'].map((key) => [key, seed(key)]))
+import { search, save, type Item } from '@kit/data'
+const statuses = ['已启用', '待审核', '已停用']
+const rows: Item[] = Array.from({ length: 20 }, (_, i) => ({
+  id: String(i + 1),
+  name: '记录' + (i + 1),
+  status: statuses[i % statuses.length],
+  category: '分类' + ((i % 4) + 1),
+}))
 export default defineEventHandler(async (event) => {
   if (
     handleCors(event, {
@@ -18,9 +24,7 @@ export default defineEventHandler(async (event) => {
     return
   const [key, id, extra] = (getRouterParam(event, 'path') ?? '').split('/')
   if (key === 'files' && extra === undefined) return files(event, id)
-  const rows = db.get(key)
-  if (!rows || extra) throw createError({ statusCode: 404 })
-  const statuses = key === 'users' ? userStatuses : orderStatuses
+  if (key !== 'items' || extra) throw createError({ statusCode: 404 })
   if (event.method === 'GET' && !id) {
     const params = getQuery(event)
     const { q = '', status = '', page = 1, size = 10 } = params

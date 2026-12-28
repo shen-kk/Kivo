@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { device } from '@kit/ui/storage'
-import { api, connected, embedded, hasModule } from './server'
+import { api, connected, embedded, hasModule, activeTeam } from './server'
 import { t, english, switchLanguage } from './locale'
 import {
   provide,
@@ -20,6 +20,8 @@ import {
   BookOpen,
   LayoutDashboard,
   ShieldCheck,
+  UsersRound,
+  Network,
   UserRound,
   LogOut,
   Sun,
@@ -48,8 +50,10 @@ import {
   visibleMenus,
   permitted,
   setIdentity,
+  selectTeam,
+  teamOptions,
 } from './access'
-import { ElephantCompanion, Toast, AppProvider, Logo, Modal, Input, Popover } from '@kit/ui'
+import { ElephantCompanion, Toast, AppProvider, Logo, Modal, Input, Popover, Select } from '@kit/ui'
 import { brand } from '@kit/design'
 import { listStates, type ListState } from '@kit/pro'
 import { usePreferences } from './preferences'
@@ -85,7 +89,7 @@ if (embedded) {
 }
 const assistant = ref<{ notify: (message: string) => boolean }>()
 function saved() {
-  const text = '菜单与角色权限已更新'
+  const text = connected ? '菜单设置已更新' : '菜单与角色权限已更新'
   if (!assistant.value?.notify(text)) Toast.success(text)
 }
 function connectionChanged(event: Event) {
@@ -133,6 +137,8 @@ const links = computed(() => [
     icon: Table2,
   })),
   ...(connected ? [{ key: 'profile', title: t('个人中心'), icon: UserRound }] : []),
+  ...(permitted('/accounts') ? [{ key: 'accounts', title: t('账号管理'), icon: UsersRound }] : []),
+  ...(permitted('/teams') ? [{ key: 'teams', title: t('团队管理'), icon: Network }] : []),
   ...menus.value
     .filter((item) => isSystem(item.key))
     .filter((item) => permitted('/' + item.key))
@@ -140,12 +146,15 @@ const links = computed(() => [
 ])
 const isList = computed(() => visibleMenus.value.some((p) => '/' + p.key === route.path))
 const dockAssistant = computed(
-  () => isList.value || ['/logs', '/settings', '/profile', '/dictionaries'].includes(route.path),
+  () =>
+    isList.value ||
+    ['/logs', '/settings', '/profile', '/dictionaries', '/accounts', '/teams'].includes(route.path),
 )
 const dock = ref<HTMLElement>()
 const current = computed(
   () => links.value.find((n) => route.path === '/' + n.key) ?? links.value[0],
 )
+const peoplePage = (key: string) => connected && ['accounts', 'teams', 'access'].includes(key)
 const groups = computed(() =>
   [
     {
@@ -157,10 +166,16 @@ const groups = computed(() =>
       ),
     },
     {
+      key: 'people',
+      title: t('人员与权限'),
+      icon: UsersRound,
+      items: links.value.filter((n) => peoplePage(n.key)),
+    },
+    {
       key: 'system',
       title: t('系统管理'),
       icon: Settings2,
-      items: links.value.filter((n) => isSystem(n.key)),
+      items: links.value.filter((n) => isSystem(n.key) && !peoplePage(n.key)),
     },
   ].filter((g) => g.items.length),
 )
@@ -227,6 +242,45 @@ watch(links, (items) => {
   tabs.value = tabs.value.filter((k) => keys.includes(k))
   for (const k of sessions.keys()) if (!keys.includes(k)) sessions.delete(k)
 })
+const switching = ref(false)
+async function refreshPermissions() {
+  const owner = identity.value
+  if (!owner || owner.id === 'admin' || switching.value) return
+  switching.value = true
+  try {
+    await selectTeam(owner.id, activeTeam.value)
+    if (identity.value !== owner) return
+    sessions.clear()
+    if (!permitted(route.path)) {
+      await router.replace('/overview')
+      Toast.warning('当前页面的权限已收回，已返回工作台')
+    }
+  } catch {
+    if (identity.value === owner) {
+      await router.replace('/overview')
+      Toast.warning('团队权限已变更，请刷新页面')
+    }
+  } finally {
+    switching.value = false
+  }
+}
+async function changeTeam(id: string) {
+  const owner = identity.value
+  if (!owner || switching.value || id === activeTeam.value) return
+  switching.value = true
+  try {
+    await selectTeam(owner.id, id)
+    if (identity.value !== owner) return
+    sessions.clear()
+    tabs.value = ['overview']
+    quick.value = false
+    await router.replace('/overview')
+  } catch {
+    if (identity.value === owner) Toast.error('无法切换团队，请刷新后重试')
+  } finally {
+    switching.value = false
+  }
+}
 async function signOut() {
   if (connected) {
     try {
@@ -316,6 +370,7 @@ watch(identity, () => {
 })
 onMounted(() => {
   window.addEventListener('kivo-expired', expire)
+  window.addEventListener('kivo-access-denied', refreshPermissions)
   if (hasModule('notification')) {
     void poll()
     timer = window.setInterval(poll, 30000)
@@ -329,6 +384,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   window.removeEventListener('kivo-expired', expire)
+  window.removeEventListener('kivo-access-denied', refreshPermissions)
   window.clearInterval(timer)
   window.removeEventListener('online', connectionChanged)
   window.removeEventListener('offline', connectionChanged)
@@ -434,12 +490,24 @@ const docs =
             <span class="crumb">{{
               ['overview', 'profile'].includes(current.key)
                 ? t('首页')
-                : isSystem(current.key)
-                  ? t('系统管理')
-                  : t('应用页面')
+                : peoplePage(current.key)
+                  ? t('人员与权限')
+                  : isSystem(current.key)
+                    ? t('系统管理')
+                    : t('应用页面')
             }}</span><ChevronRight class="crumb" :size="14" /><span>{{ current.title }}</span>
           </div>
           <div class="flex items-center gap-2">
+            <Select
+              v-if="teamOptions.length > 1"
+              class="active-team"
+              aria-label="当前团队"
+              :value="activeTeam"
+              :loading="switching"
+              :disabled="switching"
+              :options="teamOptions.map((t) => ({ value: t.id, label: t.name }))"
+              @change="(id) => changeTeam(String(id))"
+            />
             <button class="quick" :title="t('搜索页面')" @click="showQuick">
               <Search :size="15" /><span>{{ t('搜索页面') }}</span
               ><kbd>⌘ K</kbd>
@@ -479,7 +547,7 @@ const docs =
           <RouterView v-slot="{ Component }"
             ><component
               :is="Component"
-              :key="route.path + profile.role"
+              :key="route.path + profile.role + activeTeam"
               v-bind="
                 current.key === 'overview'
                   ? { onSettings: showSettings, onSearch: showQuick, docs }
@@ -510,7 +578,7 @@ const docs =
       </div>
     </div>
     <Settings v-if="settings" v-model="settings" />
-    <Modal v-model:open="quick" class="page-finder" :width="540">
+    <Modal v-model:open="quick" class="page-finder">
       <template #title>
         <div class="finder-input">
           <Search :size="20" aria-hidden="true" />

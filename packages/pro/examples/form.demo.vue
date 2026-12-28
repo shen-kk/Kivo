@@ -5,7 +5,7 @@ import SchemaForm from '@kit/pro/SchemaForm'
 import type { Field } from '@kit/pro'
 const form = ref<InstanceType<typeof SchemaForm>>()
 const fields: Field[] = [
-  { key: 'name', label: '订单编号' },
+  { key: 'name', label: '记录编号' },
   { key: 'email', label: '电子邮箱', type: 'email' },
   { key: 'amount', label: '金额', type: 'money' },
 ]
@@ -20,7 +20,7 @@ function submit() {
     <SchemaForm ref="form" v-model="draft" :fields="fields" @submit="submit" />
     <div class="demo-buttons">
       <Button type="primary" @click="submit">保存</Button>
-      <output v-if="saved">上次通过校验的订单为 {{ saved }}</output>
+      <output v-if="saved">上次通过校验的记录为 {{ saved }}</output>
     </div>
   </div>
 </template>

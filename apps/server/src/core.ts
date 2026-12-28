@@ -5,7 +5,8 @@ import { ApiBody } from '@nestjs/swagger'
 export const client = z.enum(['admin', 'desktop', 'app', 'weixin', 'website'])
 export type Actor = {
   id: string
-  role: 'admin' | 'editor' | 'viewer'
+  name: string
+  role: 'admin' | 'user' | 'editor' | 'viewer'
   client: z.infer<typeof client>
   session: string
 }
@@ -19,6 +20,10 @@ export const uploadMaxMB = 5120
 export const chunkBytes = 8 * 1024 * 1024
 type PageKey = 'logs' | 'settings' | 'dictionaries'
 type PageAction = 'view' | 'create' | 'edit' | 'delete'
+export type Query = (
+  parts: TemplateStringsArray,
+  ...params: (string | number | null)[]
+) => Promise<Record<string, string>[]>
 export type Context = {
   journal: ReturnType<typeof import('./journal.js').journal>
   stopUploads?: () => void
@@ -27,13 +32,11 @@ export type Context = {
   driver: string
   db?: {
     host?: string
-    query: (
-      parts: TemplateStringsArray,
-      ...params: (string | number | null)[]
-    ) => Promise<Record<string, string>[]>
+    query: Query
+    transaction: <T>(work: (query: Query) => Promise<T>) => Promise<T>
     close: () => Promise<void>
   }
-  authorize?: (actor: Actor, key: PageKey, action: PageAction) => Promise<boolean>
+  authorize?: (actor: Actor, key: PageKey, action: PageAction, team?: unknown) => Promise<boolean>
   authenticate?: (req: Req) => Promise<Actor | undefined>
 }
 export type Feature = (ctx: Context) => Promise<Type[]>
@@ -45,7 +48,9 @@ export async function checkPage(ctx: Context, req: Req, key: PageKey, action: Pa
   const a = signed(req)
   if (
     a.client !== 'admin' ||
-    !(ctx.authorize ? await ctx.authorize(a, key, action) : a.role === 'admin')
+    !(ctx.authorize
+      ? await ctx.authorize(a, key, action, (req.query as { team?: unknown }).team)
+      : a.role === 'admin')
   )
     throw new ForbiddenException()
 }
