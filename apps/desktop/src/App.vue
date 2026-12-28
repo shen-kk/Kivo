@@ -37,7 +37,6 @@ import {
   Rows3,
   Info,
   ChevronRight,
-  PanelsTopLeft,
   Palette,
 } from '@lucide/vue'
 import { defaults, modes, readPreferences, storageKey } from './preferences'
@@ -629,10 +628,6 @@ function reset() {
                 <div class="setting-row">
                   <Monitor :size="18" /><b class="setting-copy">运行环境</b>
                   <span>{{ native ? '桌面应用' : '浏览器预览' }}</span>
-                </div>
-                <div class="setting-row">
-                  <PanelsTopLeft :size="18" /><b class="setting-copy">本地应用</b>
-                  <span>{{ localApps.length }} 个</span>
                 </div>
                 <button class="setting-row" @click="openApp('@settings')">
                   <Palette :size="18" /><b class="setting-copy">外观与显示</b>

@@ -601,6 +601,7 @@ test('桌面侧栏可折叠并恢复，切换设置和助手不丢失偏好', as
   await page.getByRole('button', { name: '关闭消息' }).click()
   await page.getByRole('button', { name: '关于应用' }).click()
   await expect(page.getByText('版本 0.1.0')).toBeVisible()
+  await expect(page.getByText('本地应用', { exact: true })).toHaveCount(0)
   await nav.getByRole('button', { name: '系统设置' }).click()
   await expect(page.getByRole('button', { name: '#7452d8' })).toHaveAttribute(
     'aria-pressed',
