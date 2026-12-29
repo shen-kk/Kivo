@@ -437,7 +437,8 @@ test('列表删除确认共用危险按钮，操作并排且可取消', async ({
     .poll(
       async () =>
         await cancel.evaluate(
-          (b) => b.offsetTop === (b.nextElementSibling as HTMLElement)?.offsetTop,
+          (b) =>
+            b.getBoundingClientRect().top === b.nextElementSibling?.getBoundingClientRect().top,
         ),
     )
     .toBe(true)
@@ -552,6 +553,8 @@ test('字典字段共用一次读取，列表和详情显示名称，编辑与�
           category: '分类1',
           date: '2026-01-02',
         },
+        { id: '2', role: 'writer_assistant', name: '小王', status: '已启用' },
+        { id: '3', role: 'Writer', name: '小陈', status: '已启用' },
       ]),
     ),
   )

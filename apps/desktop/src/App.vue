@@ -126,7 +126,7 @@ onUnmounted(() => narrow.removeEventListener('change', resize))
 const preference = ref<boolean>()
 try {
   const value = device.get(railKey)
-  if (value !== null) preference.value = value === 'true'
+  if (value === 'true' || value === 'false') preference.value = value === 'true'
 } catch {}
 const collapsed = computed(() => preference.value ?? small.value)
 async function setRail(value?: boolean) {

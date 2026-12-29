@@ -108,6 +108,8 @@ onMounted(async () => {
 function command() {
   const base = { action, revision: team?.revision }
   switch (action) {
+    case 'inspect':
+      return
     case 'assign':
       return { ...base, id: group?.id, accounts: chosen.value }
     case 'archive':
@@ -144,13 +146,13 @@ function command() {
 }
 async function save() {
   if (saving.value || inspect) return
-  if (['rename', 'group'].includes(action) && !name.value.trim())
-    return (issue.value = '请填写名称')
-  if (['owner', 'add'].includes(action) && !account.value.trim())
-    return (issue.value = '请选择或输入登录账号')
-  if (action === 'assign' && !chosen.value.length) return (issue.value = '请选择团队成员')
-  saving.value = true
   issue.value = ''
+  if (['rename', 'group'].includes(action) && !name.value.trim()) issue.value = '请填写名称'
+  else if (['owner', 'add'].includes(action) && !account.value.trim())
+    issue.value = '请选择或输入登录账号'
+  else if (action === 'assign' && !chosen.value.length) issue.value = '请选择团队成员'
+  if (issue.value) return
+  saving.value = true
   try {
     await api('admin/teams/' + team.id, 'PUT', command())
     Toast.success({ content: titles[action] + '成功', key: 'team-action', duration: 1.5 })

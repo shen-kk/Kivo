@@ -54,6 +54,9 @@ test('标准列表拒绝手写模板、直接引用组件或样式、隐式执�
   assert.throws(() => checkView('dictionaries.ts', code), /保留/)
   assert.throws(() => checkView('accounts.ts', code), /保留/)
   assert.throws(() => checkView('teams.ts', code), /保留/)
+  const longKey = 'a'.repeat(65)
+  assert.throws(() => checkView(longKey + '.ts', code.replace('records', longKey)), /64/)
+  assert.throws(() => checkView(file, code.replace('记录', '字'.repeat(25))), /24/)
   assert.throws(() => checkView('another.ts', code), /文件名/)
   for (const invalid of [
     "import { Table } from 'ant-design-vue'",

@@ -53,14 +53,16 @@ async function save() {
   const name = draft.value.name.trim(),
     id = draft.value.id.trim(),
     a = selected.value
-  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(id))
-    return (issue.value = '账号须以小写字母或数字开头，可包含点、下划线和短横线')
-  if (mode.value === 'create' || mode.value === 'password') {
-    if (!password.trim() || password.length < 6) return (issue.value = '密码需为 6 至 256 个字符')
-    if (password !== confirm) return (issue.value = '两次输入的密码不一致')
-  }
-  saving.value = true
   issue.value = ''
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(id))
+    issue.value = '账号须以小写字母或数字开头，可包含点、下划线和短横线'
+  else if (mode.value === 'create' || mode.value === 'password') {
+    if (!password.trim() || password.length < 6 || password.length > 256)
+      issue.value = '密码需为 6 至 256 个字符'
+    else if (password !== confirm) issue.value = '两次输入的密码不一致'
+  }
+  if (issue.value) return
+  saving.value = true
   try {
     if (!a) {
       const scope = props.team

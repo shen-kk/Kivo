@@ -37,6 +37,9 @@ test('生成器仅写配置，拒绝重复文件与路径穿越', () => {
     assert.doesNotMatch(contents, /style|vxe-table/)
     assert.throws(() => generate('products', '覆盖', root))
     assert.throws(() => generate('../escape', '越界', root))
+    generate('a'.repeat(64), '有效', root)
+    assert.throws(() => generate('a'.repeat(65), '过长', root), /64/)
+    assert.throws(() => generate('toolong', '字'.repeat(23), root), /24/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

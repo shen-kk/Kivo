@@ -7,11 +7,19 @@ export interface Source {
   save(row: Item): Promise<void>
   remove(id: string): Promise<void>
 }
-export function search(rows: Item[], statuses: string[], query: Query): Result {
+export function search(
+  rows: Item[],
+  statuses: string[],
+  query: Query,
+  exactKeys: string[] = [],
+): Result {
   const { q, status, page, size } = query
   const term = q.trim().toLowerCase()
   const criteria = Object.entries(query.criteria ?? {})
-    .map(([key, value]) => [key, value.trim().toLowerCase()] as const)
+    .map(([key, value]) => {
+      const exact = exactKeys.includes(key)
+      return [key, exact ? value : value.trim().toLowerCase(), exact] as const
+    })
     .filter(([, value]) => value)
   const start = (page - 1) * size
   const totals = new Map<string, number>()
@@ -22,7 +30,9 @@ export function search(rows: Item[], statuses: string[], query: Query): Result {
     if (status && row.status !== status) continue
     if (
       criteria.some(
-        ([key, value]) => !Object.hasOwn(row, key) || !row[key].toLowerCase().includes(value),
+        ([key, value, exact]) =>
+          !Object.hasOwn(row, key) ||
+          (exact ? row[key] !== value : !row[key].toLowerCase().includes(value)),
       )
     )
       continue
@@ -41,7 +51,12 @@ export function save(rows: Item[], item: Item) {
   if (i < 0) rows.unshift(item)
   else rows[i] = item
 }
-export function makeSource(key: string, statuses: string[], base = ''): Source {
+export function makeSource(
+  key: string,
+  statuses: string[],
+  base = '',
+  exactKeys: string[] = [],
+): Source {
   if (base) {
     const url = base.replace(/\/$/, '') + '/' + key
     async function send(path: string, init?: RequestInit) {
@@ -74,7 +89,7 @@ export function makeSource(key: string, statuses: string[], base = ''): Source {
   const write = (rows: Item[]) => localStorage.setItem(cache, JSON.stringify(rows))
   return {
     async list(query) {
-      return search(read(), statuses, query)
+      return search(read(), statuses, query, exactKeys)
     },
     async save(row) {
       const rows = read()

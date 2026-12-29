@@ -23,12 +23,14 @@ export async function logout() {
   }
 }
 let generation = 0
+let avatarRevision = 0
 export async function adminRequest(
   path: string,
   method: string,
   body?: string,
 ): Promise<[number, string]> {
   const before = generation
+  const avatarBefore = avatarRevision
   let result: [number, string]
   if (isTauri()) {
     result = await invoke('admin_request', { path, method, body })
@@ -52,12 +54,14 @@ export async function adminRequest(
       avatar.value = ''
       role.value = ''
     } else if (success && path === 'auth/avatar') {
+      if (method === 'GET' && avatarBefore !== avatarRevision) return result
+      if (method !== 'GET') avatarRevision++
       const png = method === 'GET' ? JSON.parse(text).data : body && JSON.parse(body).png
       avatar.value = typeof png === 'string' && png ? 'data:image/png;base64,' + png : ''
     } else if (success && ['auth/login', 'auth/me'].includes(path)) {
       const actor = JSON.parse(text).data
       if (actor.client !== 'admin' || typeof actor.id !== 'string') throw Error('需要后台会话')
-      if (path === 'auth/login') {
+      if (path === 'auth/login' || actor.id !== account.value) {
         generation++
         avatar.value = ''
         void adminRequest('auth/avatar', 'GET').catch(() => {})

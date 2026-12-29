@@ -165,6 +165,7 @@ export function landing() {
 
 export async function selectTeam(role: string, id = '') {
   const owner = identity.value
+  const previous = activeTeam.value
   const data = await api<{
     teams: { id: string; name: string }[]
     active: string
@@ -172,7 +173,7 @@ export async function selectTeam(role: string, id = '') {
     menus: MenuEntry[]
     permissions: Record<string, Action[]> | null
   }>('permissions/context' + (id ? '?team=' + encodeURIComponent(id) : ''))
-  if (identity.value !== owner) return
+  if (identity.value !== owner || activeTeam.value !== previous) return
   const next = loadMenus(data.menus)
   if (data.permissions)
     for (const entry of next) {

@@ -61,8 +61,10 @@ async function submit() {
   let command: object
   if (draft.value) {
     const { id, name, accounts, groups, pages } = draft.value
-    if (!name.trim()) return (error.value = '请填写方案名称')
-    if (!pages.length) return (error.value = '请选择至少一个页面')
+    if (!name.trim() || !pages.length) {
+      error.value = !name.trim() ? '请填写方案名称' : '请选择至少一个页面'
+      return
+    }
     command = { action: 'plan', id: id || undefined, plan: { name, accounts, groups, pages } }
   } else if (deleting.value) command = { action: 'deletePlan', id: deleting.value.id }
   else command = { action: 'usePlans', enabled: !props.team.usePlans }

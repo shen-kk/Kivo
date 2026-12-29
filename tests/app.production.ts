@@ -100,8 +100,8 @@ test('登录小象会捂眼、偷看、接受摸头，错误密码留在登录�
     { timeout: 15000 },
   )
   const gpu = await initial.jsonValue()
-  expect(gpu.mode).toBe('webgl')
-  expect(gpu.ratio).toBeGreaterThanOrEqual(1.99)
+  expect(gpu?.mode).toBe('webgl')
+  expect(gpu?.ratio).toBeGreaterThanOrEqual(1.99)
   await expect(page.locator('#account')).toHaveValue('')
   await expect(page.locator('#password')).toHaveValue('')
   await expect(page.locator('form')).not.toContainText(/演示|123456|系统管理员|示例/)
@@ -261,11 +261,13 @@ test('富文本上传并回读真实图片和视频，切换只读并保留 HTML
     .setInputFiles({ name: 'sample.webm', mimeType: 'video/webm', buffer: Buffer.from(data.video) })
   const video = content.locator('video')
   await expect(video).toHaveJSProperty('videoWidth', 120)
-  await video.evaluate(async (el) => {
+  await video.evaluate(async (el: HTMLVideoElement) => {
     el.muted = true
     await el.play()
   })
-  await expect.poll(() => video.evaluate((el) => el.currentTime)).toBeGreaterThan(0)
+  await expect
+    .poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime))
+    .toBeGreaterThan(0)
   await page.getByText('查看 HTML').click()
   await expect(page.locator('details output')).toContainText('<video')
   await expect(page.locator('details output')).toContainText('/api/files/')
@@ -591,6 +593,43 @@ test('桌面本机功能免登录，打开后台才验证会话，失效后可�
   await page.getByRole('button', { name: '退出登录' }).click()
   await expect(page.getByRole('button', { name: '点击登录' })).toBeVisible()
 })
+test('桌面头像更新后忽略较早发出的读取结果', async ({ page }) => {
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    const data = path.endsWith('/me')
+      ? { id: 'admin', client: 'admin', role: 'admin' }
+      : path.endsWith('/avatar')
+        ? 'old'
+        : { owner: 'admin', revision: 0, value: null }
+    await route.fulfill({ json: { data } })
+  })
+  await page.goto('http://127.0.0.1:4186')
+  await expect(page.locator('.account')).toBeVisible()
+  await page.evaluate(async () => {
+    const { kivoAdminRequest: send } = window as Window & {
+      kivoAdminRequest?(path: string, method: string, body?: string): Promise<unknown>
+    }
+    if (!send) throw Error('桌面会话未初始化')
+    await send('auth/me', 'GET')
+    const original = window.fetch
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    window.fetch = async (...args) => {
+      const response = await original(...args)
+      if (args[1]?.method === 'GET' && String(args[0]).endsWith('/avatar')) await gate
+      return response
+    }
+    try {
+      const stale = send('auth/avatar', 'GET')
+      await send('auth/avatar', 'PUT', JSON.stringify({ png: 'new' }))
+      release()
+      await stale
+    } finally {
+      window.fetch = original
+    }
+  })
+  await expect(page.locator('.account img')).toHaveAttribute('src', 'data:image/png;base64,new')
+})
 test('桌面侧栏可折叠并恢复，切换设置和助手不丢失偏好', async ({ page }) => {
   await page.goto('http://127.0.0.1:4186')
   const nav = page.getByRole('navigation', { name: '桌面导航' })
@@ -612,6 +651,12 @@ test('桌面侧栏可折叠并恢复，切换设置和助手不丢失偏好', as
     'aria-pressed',
     'true',
   )
+  await page.getByRole('button', { name: '恢复默认', exact: true }).click()
+  await page.getByRole('button', { name: '确认恢复' }).click()
+  await expect(page.getByRole('button', { name: '收起侧栏' })).toBeVisible()
+  await page.setViewportSize({ width: 780, height: 720 })
+  await page.reload()
+  await expect(page.getByRole('button', { name: '展开侧栏' })).toBeVisible()
 })
 test('公共弹窗默认偏上，边界拖回、重开复位和搜索位置稳定', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 850 })

@@ -1,23 +1,27 @@
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-export function generate(key, entity, root = process.cwd()) {
-  if (
-    !/^[a-z][a-z0-9-]*$/.test(key || '') ||
-    [
-      'settings',
-      'logs',
-      'profile',
-      'overview',
-      'login',
-      'access',
-      'dictionaries',
-      'accounts',
-      'teams',
-    ].includes(key) ||
-    !entity?.trim()
+export const reservedPages = [
+  'settings',
+  'logs',
+  'profile',
+  'overview',
+  'login',
+  'access',
+  'dictionaries',
+  'accounts',
+  'teams',
+]
+export function validPageKey(key) {
+  return (
+    typeof key === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(key) && !reservedPages.includes(key)
   )
-    throw Error('用法：pnpm generate:page products 商品（英文标识须唯一）')
+}
+export function generate(key, entity, root = process.cwd()) {
+  if (!validPageKey(key) || !entity?.trim())
+    throw Error('用法：pnpm generate:page products 商品（英文标识须唯一，最长 64 个字符）')
+  entity = entity.trim()
+  if ((entity + '管理').length > 24) throw Error('菜单标题含“管理”最多 24 个字符')
   const source = `import {defineListPage} from '@kit/pro'
 const statuses = ['已启用','待审核','已停用']
 export default defineListPage({

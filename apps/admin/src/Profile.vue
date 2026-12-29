@@ -114,12 +114,14 @@ const loading = ref(false),
 async function save() {
   if (loading.value) return
   const [currentPassword, newPassword, confirm] = values
-  if (!currentPassword || !newPassword.trim() || newPassword.length < 6)
-    return (error.value = t('新密码需为 6 至 256 个字符'))
-  if (currentPassword === newPassword) return (error.value = t('新密码不能与当前密码相同'))
-  if (newPassword !== confirm) return (error.value = t('两次输入的新密码不一致'))
-  loading.value = true
   error.value = ''
+  if (!currentPassword) error.value = t('请输入当前密码')
+  else if (!newPassword.trim() || newPassword.length < 6 || newPassword.length > 256)
+    error.value = t('新密码需为 6 至 256 个字符')
+  else if (currentPassword === newPassword) error.value = t('新密码不能与当前密码相同')
+  else if (newPassword !== confirm) error.value = t('两次输入的新密码不一致')
+  if (error.value) return
+  loading.value = true
   try {
     await api('auth/password', 'POST', { currentPassword, newPassword })
     Toast.success(t('密码已修改，请重新登录'))

@@ -59,7 +59,7 @@ Windows 默认数据库为 `%LOCALAPPDATA%\com.shenkk.kivo\device.sqlite`。首�
 
 默认清单为空。添加功能后桌面工作台会自动显示应用入口，手机 App 在系统设置中显示入口。此模板仅接入经过审查、随包发布的自有代码。同源 iframe 与本地存储均不提供权限隔离，请勿接入不可信网页。
 
-1. 在根目录 `micro-apps/manifest.json` 新增条目。例如 `{"id":"memo","name":"备忘录","description":"记录灵感和待办","version":"1.0.0","preload":true,"keepAlive":true}`。
+1. 在根目录 `micro-apps/manifest.json` 新增条目。例如 `{"id":"memo","name":"备忘录","description":"记录灵感和待办","version":"1.0.0","preload":true,"keepAlive":true}`。使用云端存储时，`id` 最长 60 个字符，服务端标识还包含 `app.` 前缀。
 2. 新建 `micro-apps/memo/index.html`，引用 `../sdk.js`，样式和脚本均用相对路径。目录仅放可公开发布的前端产物。
 3. 内容初始化后调用 `localApp.ready()`。用 `localApp.read()` 和 `localApp.write(text)` 读写当前应用的本地字符串，处理存储不可用和空间不足。CSS 使用 `--accent`、`html[data-dark=true]` 和 rem。
 4. 运行 `pnpm micro:sync`，再运行 `pnpm check` 检查清单和两端副本。桌面和 App 重新构建后生效。微信小程序需另写本地组件，在 MobileSettings 与 LocalContainer 中注册对应入口和内容。

@@ -1,29 +1,15 @@
 import ts from 'typescript'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { reservedPages, validPageKey } from './generate.mjs'
 
 // 标准列表只接受声明式数据。请求逻辑放在 api 中，视图由公共组件渲染。
 export function checkView(entry, code) {
   const fail = (message) => {
     throw Error(entry + ' ' + message)
   }
-  if (
-    !/^[a-z][a-z0-9-]*\.ts$/.test(entry) ||
-    [
-      'settings.ts',
-      'logs.ts',
-      'profile.ts',
-      'overview.ts',
-      'login.ts',
-      'access.ts',
-      'dictionaries.ts',
-      'accounts.ts',
-      'teams.ts',
-    ].includes(entry)
-  )
-    fail(
-      '标准列表仅接收 .ts 配置，settings、logs、profile、overview、login、access、accounts、teams 和 dictionaries 为系统保留',
-    )
+  if (!entry.endsWith('.ts') || !validPageKey(entry.slice(0, -3)))
+    fail('标准列表仅接收 .ts 配置，标识最长 64 个字符，' + reservedPages.join('、') + ' 为系统保留')
   const file = ts.createSourceFile(entry, code, ts.ScriptTarget.Latest, true)
   const names = new Set()
   let helper = false
@@ -96,6 +82,9 @@ export function checkView(entry, code) {
       const key = body.properties.find((p) => p.name.text === 'key')?.initializer
       if (!key || !ts.isStringLiteralLike(key) || key.text + '.ts' !== entry)
         fail('请让 key 与文件名一致')
+      const title = body.properties.find((p) => p.name.text === 'title')?.initializer
+      if (title && ts.isStringLiteralLike(title) && title.text.trim().length > 24)
+        fail('菜单标题最多 24 个字符')
       page = true
     } else fail('请使用 defineListPage 声明页面，禁止在配置中执行其他逻辑')
   }

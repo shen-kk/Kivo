@@ -13,7 +13,6 @@ import {
   ChevronRight,
   Eye,
   ShieldCheck,
-  Building2,
   Check,
   Minus,
   UserRound,
@@ -105,14 +104,14 @@ const assigned = computed(() => {
   const member = focused.value
   return member ? (team.value?.plans?.filter((p) => appliesTo(p, member, nodes.value)) ?? []) : []
 })
-async function plansSaved() {
-  await load()
+async function refreshTeam(id = active.value, group = selected.value) {
   const user = identity.value
-  if (!user || admin.value || !activeTeam.value) return
+  await load(id, group)
+  if (!user || user !== identity.value || admin.value || !id || activeTeam.value !== id) return
   try {
-    await selectTeam(user.id, activeTeam.value)
+    await selectTeam(user.id, id)
   } catch {
-    if (identity.value === user) error.value = '方案已保存，菜单未同步，请刷新页面。'
+    if (identity.value === user) error.value = '团队已更新，菜单未同步，请刷新页面。'
   }
 }
 function editAllowed(m: Member) {
@@ -163,7 +162,7 @@ function saved(id: string, group?: string) {
   dialog.value = undefined
   collapsed.value = []
   query.value = ''
-  load(id, group)
+  void refreshTeam(id, group)
 }
 function can(action: Right) {
   return team.value && !team.value.archived && team.value.rights.includes(action)
@@ -184,7 +183,7 @@ function choose(id: string) {
 <template>
   <div class="org">
     <p v-if="error" role="alert" class="org-empty org-panel">
-      {{ error }} <Button @click="load()">重试</Button>
+      {{ error }} <Button @click="refreshTeam()">重试</Button>
     </p>
     <div v-else-if="!team" class="org-empty org-panel">
       <Network :size="48" />
@@ -277,7 +276,7 @@ function choose(id: string) {
         <Plans
           v-if="managingPlans && team.canManageAccounts"
           :team="team"
-          @saved="plansSaved"
+          @saved="refreshTeam()"
           @close="managingPlans = false"
         />
         <section v-else class="org-panel org-main">

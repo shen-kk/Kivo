@@ -1,10 +1,34 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { createProject } from '../scripts/create.mjs'
+test('微应用同步按端输出字段，拒绝缺少标识的条目', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kivo-micro-'))
+  try {
+    const cwd = createProject(join(root, 'demo'), '示例', ['desktop', 'mobile'])
+    const app = { id: 'memo', name: '应用', version: '1.0.0', preload: false, keepAlive: true }
+    const sync = (id) => {
+      const dir = join(cwd, 'micro-apps', String(id))
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'index.html'), '<title>示例</title>')
+      writeFileSync(
+        join(cwd, 'micro-apps/manifest.json'),
+        JSON.stringify([{ ...app, id, desktopLogin: true, description: '示例' }]),
+      )
+      execFileSync(process.execPath, ['scripts/micro.mjs'], { cwd, stdio: 'pipe' })
+    }
+    sync(app.id)
+    const read = (path) => readFileSync(join(cwd, path), 'utf8')
+    assert.match(read('apps/desktop/src/localApps.ts'), /"desktopLogin": true/)
+    assert.doesNotMatch(read('apps/mobile/localApps.ts'), /desktopLogin|description/)
+    assert.throws(() => sync(undefined), /微应用/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 test('脚手架裁剪平台与功能，保留规则与独立的应用标识', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'kivo-'))
   try {

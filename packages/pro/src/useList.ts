@@ -4,7 +4,14 @@ import { listStates, type ListState, type ListSchema } from './index'
 import { useDictionaries } from './useDictionaries'
 export function useList(schema: ListSchema, base: string) {
   const dictionaries = useDictionaries(() => schema.fields, true)
-  const source = schema.source ?? makeSource(schema.key, schema.statuses, base)
+  const source =
+    schema.source ??
+    makeSource(
+      schema.key,
+      schema.statuses,
+      base,
+      schema.fields.filter((f) => f.dictionary || f.options).map((f) => f.key),
+    )
   const states = inject(listStates, null)
   const state =
     states?.get(schema.key) ??

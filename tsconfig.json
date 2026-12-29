@@ -27,6 +27,8 @@
     "apps/mobile/settings.ts",
     "apps/mock/**/*.ts",
     "apps/website/src/**/*.vue",
-    "scripts/types.d.ts"
+    "scripts/types.d.ts",
+    "playwright*.ts",
+    "tests/**/*.ts"
   ]
 }

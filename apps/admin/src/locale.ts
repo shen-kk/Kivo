@@ -42,6 +42,7 @@ const labels: Record<string, string> = {
   个人中心: 'My profile',
   修改密码: 'Change password',
   当前密码: 'Current password',
+  请输入当前密码: 'Enter your current password',
   新密码: 'New password',
   确认新密码: 'Confirm new password',
   保存密码: 'Save password',
