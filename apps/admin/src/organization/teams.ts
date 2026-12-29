@@ -31,6 +31,7 @@ export type Plan = {
   pages: { key: string; actions: string[] }[]
 }
 export type Team = Summary & {
+  desktopApps?: { id: string; name: string }[]
   owner?: string
   canManageAccounts: boolean
   plans?: Plan[]

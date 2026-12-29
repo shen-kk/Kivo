@@ -194,7 +194,7 @@ async function save() {
         >
         <template v-else-if="action === 'rename'">
           <label
-            >团队名称<Input v-model:value="name" :maxlength="48" placeholder="如 设计工作室"
+            >团队名称<Input v-model:value="name" :maxlength="48" placeholder="请输入团队名称"
           /></label>
         </template>
         <p v-else-if="action === 'archive'">
@@ -226,10 +226,7 @@ async function save() {
         </template>
         <template v-else-if="action === 'group'">
           <label
-            >分组名称<Input
-              v-model:value="name"
-              placeholder="如 视觉设计部、海报组"
-              :maxlength="48"
+            >分组名称<Input v-model:value="name" placeholder="请输入分组名称" :maxlength="48"
           /></label>
           <label
             >上级分组<Select
@@ -314,7 +311,7 @@ async function save() {
                     aria-label="所属分组"
                     mode="multiple"
                     option-filter-prop="label"
-                    placeholder="选择一个或多个分组"
+                    placeholder="请选择分组，可多选"
                     not-found-content="请先创建分组"
                     :options="nodes.map((n) => ({ value: n.id, label: n.path }))"
                   />

@@ -36,6 +36,7 @@ export const setup: Feature = async (ctx) => {
     const menus = row ? schema.parse(JSON.parse(row.rules)) : []
     if (actor.role === 'admin')
       return {
+        desktopApps: actor.client === 'admin' ? ctx.desktopApps : [],
         menus: actor.client === 'admin' ? menus : [],
         teams: [],
         active: '',
@@ -50,6 +51,9 @@ export const setup: Feature = async (ctx) => {
     const role = actor.role
     return {
       teams,
+      desktopApps: ctx.desktopApps.filter((app) =>
+        permissions?.get('desktop:' + app.id)?.includes('view'),
+      ),
       active,
       teamRole,
       permissions: permissions ? Object.fromEntries(permissions) : null,
@@ -71,7 +75,10 @@ export const setup: Feature = async (ctx) => {
   class Permissions {
     @Get('permissions/context')
     @ApiOperation({
-      summary: '返回当前账号可切换的团队、活动团队、菜单与合并授权。未指定团队时选择首个可用团队。',
+      description:
+        'desktopApps 仅包含当前账号在所选团队可打开的受限桌面微应用（id、name）。系统管理员可使用所有已注册应用。',
+      summary:
+        '返回当前团队和合并授权。负责人获得系统分配的菜单，成员按个人和分组授权。未分配或暂停时团队权限为空。未指定团队时选择首个可用团队。',
     })
     @ApiQuery({ name: 'team', type: String, required: false })
     async scope(@Request() req: Req) {

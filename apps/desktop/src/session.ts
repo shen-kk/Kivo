@@ -1,9 +1,55 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { Toast } from '@kit/ui'
 
 // The host owns one session. Apps only receive the account name, never the cookie.
 export const account = ref('')
+type Entry = { id: string; name: string }
+type Access = { active: string; teams: Entry[]; desktopApps: Entry[] }
+export const access = ref<Access>()
+export const accessPending = ref(false)
+export const accessFailed = ref(false)
+export const canOpen = (id: string) => !!access.value?.desktopApps.some((app) => app.id === id)
+let attempt = 0
+watch(
+  account,
+  () => {
+    attempt++
+    access.value = undefined
+    accessPending.value = accessFailed.value = false
+  },
+  { flush: 'sync' },
+)
+export async function refreshAccess(team = access.value?.active || '') {
+  if (!account.value) return
+  const current = ++attempt
+  accessPending.value = true
+  accessFailed.value = false
+  try {
+    const [status, text] = await adminRequest(
+      'permissions/context' + (team ? '?team=' + encodeURIComponent(team) : ''),
+      'GET',
+    )
+    if (current !== attempt) return
+    if (status !== 200) throw Error()
+    const data: Access = JSON.parse(text).data
+    if (
+      !Array.isArray(data.desktopApps) ||
+      !Array.isArray(data.teams) ||
+      typeof data.active !== 'string' ||
+      (team && data.active !== team)
+    )
+      throw Error()
+    access.value = data
+  } catch {
+    if (current === attempt) {
+      access.value = undefined
+      accessFailed.value = true
+    }
+  } finally {
+    if (current === attempt) accessPending.value = false
+  }
+}
 export const displayName = ref('')
 export const avatar = ref('')
 export const role = ref('')

@@ -239,6 +239,8 @@ test('桌面独立应用共用账号，按需登录，退出后清除受保护�
   }))
   let signedIn = false
   let logins = 0
+  let offline = false
+  let warehouse = false
   await page.route(/\/src\/localApps\.ts(\?|$)/, (route) =>
     route.fulfill({
       contentType: 'application/javascript',
@@ -253,6 +255,18 @@ test('桌面独立应用共用账号，按需登录，退出后清除受保护�
   )
   await page.route('**/api/v1/**', async (route) => {
     const url = route.request().url()
+    if (signedIn && url.includes('permissions/context')) {
+      if (offline) return route.abort()
+      const teams = [
+        { id: 'main', name: '主团队' },
+        { id: 'other', name: '其他团队' },
+      ]
+      const active = new URL(url).searchParams.get('team') || 'main'
+      const desktopApps = active === 'main' ? apps.slice(1, warehouse ? 3 : 2) : []
+      return route.fulfill({ json: { data: { teams, active, desktopApps } } })
+    }
+    if (signedIn && url.endsWith('auth/data/app.demo-1/draft?team=main'))
+      return route.fulfill({ json: { data: { owner: 'member', revision: 1, value: '已授权' } } })
     if (signedIn && url.endsWith('auth/data/desktop/sites'))
       return route.fulfill({ json: { data: { owner: 'member', revision: 0, value: null } } })
     if (url.endsWith('auth/login')) {
@@ -308,6 +322,11 @@ test('桌面独立应用共用账号，按需登录，退出后清除受保护�
   await login.locator('#password').fill('browser-test')
   await login.locator('#password').press('Enter')
   await expect(page.frameLocator('iframe[title="财务"]').locator('p')).toHaveText('member')
+  expect(
+    await page.evaluate(
+      async () => (await (window as any).kivoPersonal('demo-1', 'member', 'draft')).value,
+    ),
+  ).toBe('已授权')
   await open('便签')
   await expect(memo).toHaveText('member')
   expect(
@@ -323,9 +342,35 @@ test('桌面独立应用共用账号，按需登录，退出后清除受保护�
       ]
     }),
   ).toEqual(['', 'grid', 'last'])
+  await open('主应用')
+  await expect(page.getByRole('button', { name: '仓库', exact: true })).toHaveCount(0)
+  warehouse = true
+  await page.getByRole('button', { name: '刷新应用清单' }).click()
   await open('仓库')
   await expect(page.frameLocator('iframe[title="仓库"]').locator('p')).toHaveText('member')
   expect(logins).toBe(1)
+  await open('主应用')
+  await page.locator('.desktop-bar .ant-select').click()
+  await page.getByText('其他团队', { exact: true }).click()
+  await expect(page.locator('iframe[title="仓库"],iframe[title="财务"]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '财务', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '便签', exact: true })).toBeVisible()
+  await page.locator('.desktop-bar .ant-select').click()
+  await page.locator('.ant-select-item-option').filter({ hasText: '主团队' }).click()
+  await expect(page.getByRole('button', { name: '仓库', exact: true })).toBeVisible()
+  warehouse = false
+  await open('仓库')
+  await expect(page.getByRole('status')).toContainText('未授予')
+  await expect(page.locator('iframe[title="仓库"]')).toHaveCount(0)
+  await open('主应用')
+  await expect(page.getByRole('button', { name: '财务', exact: true })).toBeVisible()
+  offline = true
+  await open('财务')
+  await expect(page.getByRole('status')).toContainText('无法连接')
+  await expect(page.locator('iframe[title="财务"]')).toHaveCount(0)
+  offline = false
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(page.frameLocator('iframe[title="财务"]').locator('p')).toHaveText('member')
   await open('退出登录')
   await expect(page.locator('iframe')).toHaveCount(0)
   await open('便签')

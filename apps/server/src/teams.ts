@@ -26,7 +26,7 @@ const plan = z.strictObject({
   pages: z
     .array(
       z.strictObject({
-        key: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+        key: z.string().regex(/^(?:[a-z][a-z0-9-]{0,63}|desktop:[a-z][a-z0-9-]{0,59})$/),
         actions: z.array(operation).min(1).max(5),
       }),
     )
@@ -139,29 +139,34 @@ export async function teamPermissions(
   if (team !== undefined && !row) forbid()
   const scope = { teams, active: row?.id ?? '' }
   if (!row) return { ...scope, teamRole: null, permissions: null }
-  if (team === undefined && !selectFirst && rows.some((r) => JSON.parse(r.structure).usePlans))
-    forbid()
+  if (team === undefined && !selectFirst) forbid()
   const data = structure.parse(JSON.parse(row.structure))
   const me = data.members.find((m) => m.account === account)
   if (!me) forbid()
   const teamRole = data.owner === account ? 'owner' : me.role
-  if (!data.usePlans) return { ...scope, teamRole, permissions: null }
+  // Only standalone legacy accounts can fall back to role permissions.
+  const permissions = new Map<string, string[]>()
+  if (!data.usePlans) return { ...scope, teamRole, permissions }
   const groups = new Set(me.groups)
   for (const id of groups) {
     const parent = data.groups.find((g) => g.id === id)?.parent
     if (parent) groups.add(parent)
   }
-  const permissions = new Map<string, string[]>()
   const ceiling = data.plans.filter((p) => !p.delegated).flatMap((p) => p.pages)
   for (const p of data.plans) {
-    if (!p.accounts.includes(account) && !p.groups.some((g) => groups.has(g))) continue
+    const assigned =
+      teamRole === 'owner'
+        ? !p.delegated
+        : p.accounts.includes(account) || p.groups.some((g) => groups.has(g))
+    if (!assigned) continue
     for (const page of p.pages) {
       const actions = page.actions.filter(
         (a) =>
           !p.delegated ||
           ceiling.some((limit) => limit.key === page.key && limit.actions.includes(a)),
       )
-      permissions.set(page.key, [...new Set([...(permissions.get(page.key) ?? []), ...actions])])
+      if (actions.length)
+        permissions.set(page.key, [...new Set([...(permissions.get(page.key) ?? []), ...actions])])
     }
   }
   return { ...scope, teamRole, permissions }
@@ -252,7 +257,7 @@ export async function teams(ctx: Context) {
       const { name } = create.parse(req.body)
       const id = randomUUID()
       const data: Structure = {
-        usePlans: false,
+        usePlans: true,
         plans: [],
         groups: [],
         members: [],
@@ -263,6 +268,8 @@ export async function teams(ctx: Context) {
     }
     @Get(':id')
     @ApiOperation({
+      description:
+        '系统管理员与团队负责人可读取方案和可配置的桌面微应用 desktopApps。桌面授权键为 desktop:应用ID，操作为 view。',
       summary: '读取组织树、当前有效权限和可见成员。没有查看权限时仅返回自己的成员信息。',
     })
     async detail(@Request() req: Req, @Param('id') id: string) {
@@ -280,7 +287,21 @@ export async function teams(ctx: Context) {
         owner: data.owner,
         canManageAccounts,
         usePlans: data.usePlans,
-        ...(canManageAccounts || actor.role === 'admin' ? { plans: data.plans } : {}),
+        ...(canManageAccounts || actor.role === 'admin'
+          ? {
+              plans: data.plans,
+              desktopApps:
+                actor.role === 'admin'
+                  ? ctx.desktopApps
+                  : !data.usePlans
+                    ? []
+                    : ctx.desktopApps.filter((app) =>
+                        data.plans.some(
+                          (p) => !p.delegated && p.pages.some((r) => r.key === 'desktop:' + app.id),
+                        ),
+                      ),
+            }
+          : {}),
         manager,
         rights,
         groups: data.groups,
@@ -303,9 +324,9 @@ export async function teams(ctx: Context) {
     @Put(':id')
     @body(change)
     @ApiOperation({
-      summary: '按版本调整团队、分组、成员或授权',
+      summary: '按版本调整团队、分组、成员或菜单授权',
       description:
-        '组授权沿父级继承并合并。个人禁止优先于允许。系统管理员可配置系统方案、指定负责人和归档，团队内仅可查看。团队负责人可任免管理员。',
+        '系统管理员通过 plan 分配团队菜单，负责人自动获得已开放的操作，可在范围内授权分组或个人。usePlans 关闭后团队菜单全部停用。分组授权沿父级继承，个人禁止优先于允许。系统管理员可指定负责人和归档，团队内仅可查看。',
     })
     @ApiResponse({ status: 409, description: '版本冲突，重新读取后再提交' })
     async update(@Request() req: Req, @Param('id') id: string) {
@@ -343,12 +364,15 @@ export async function teams(ctx: Context) {
         }
         case 'usePlans':
           if (!system || !ctx.authorize) forbid()
-          if (cmd.enabled && !data.plans.length) invalid('请先创建至少一套方案')
+          if (cmd.enabled && !data.plans.some((p) => !p.delegated && p.pages.length))
+            invalid('请先为团队分配菜单')
           data.usePlans = cmd.enabled
           break
         case 'plan': {
           if ((!system && actor.id !== data.owner) || !ctx.authorize) forbid()
           const p = cmd.plan
+          if (!p.pages.length) invalid('请选择至少一个菜单')
+          if (!system && !data.usePlans) forbid()
           if (
             p.accounts.some((a) => !data.members.some((m) => m.account === a)) ||
             p.groups.some((g) => !groups.some((n) => n.id === g))
@@ -364,6 +388,12 @@ export async function teams(ctx: Context) {
           for (const page of p.pages) {
             if (['login', 'overview', 'profile', 'access', 'accounts', 'teams'].includes(page.key))
               forbid()
+            if (
+              page.key.startsWith('desktop:') &&
+              (page.actions.length !== 1 ||
+                !ctx.desktopApps.some((app) => page.key === 'desktop:' + app.id))
+            )
+              invalid('请选择已注册的桌面应用，仅支持打开权限')
             if (!page.actions.includes('view')) invalid('需要先授予查看权限')
             if (
               (page.key === 'logs' && page.actions.some((a) => a !== 'view')) ||
@@ -401,6 +431,8 @@ export async function teams(ctx: Context) {
           if (old) Object.assign(old, p)
           else {
             if (data.plans.length >= 100) invalid('最多可创建 100 套方案')
+            if (system && !data.plans.some((t) => !t.delegated && t.pages.length))
+              data.usePlans = true
             data.plans.push({ ...p, id: randomUUID(), delegated: !system })
           }
           break
@@ -414,8 +446,6 @@ export async function teams(ctx: Context) {
             forbid()
           if (system && data.plans.find((p) => p.id === cmd.id)?.delegated) forbid()
           if (!data.plans.some((p) => p.id === cmd.id)) invalid('方案不存在')
-          if (data.usePlans && data.plans.length === 1)
-            invalid('请先切换回系统角色，再删除最后一套方案')
           data.plans = data.plans.filter((p) => p.id !== cmd.id)
           break
         case 'archive':

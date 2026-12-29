@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, watch, reactive } from 'vue'
 import { Button } from '@kit/ui'
+import { access, canOpen } from './session'
 import { localApps } from './localApps'
 const props = defineProps<{
   active?: string
@@ -23,7 +24,7 @@ function stop(id: string) {
 function load(id: string) {
   if (sessions.has(id)) return
   const app = localApps.find((a) => a.id === id)
-  if (!app || (app.desktopLogin && !props.account)) return
+  if (!app || (app.desktopLogin && (!props.account || !canOpen(id)))) return
   const query = new URLSearchParams({
     dark: props.dark ? '1' : '0',
     mode: props.mode,
@@ -73,6 +74,18 @@ watch(
     if (id) load(id)
   },
   { immediate: true },
+)
+watch(
+  access,
+  (next, previous) => {
+    for (const app of localApps) {
+      if (app.desktopLogin && (next?.active !== previous?.active || !canOpen(app.id))) {
+        stop(app.id)
+        sessions.delete(app.id)
+      }
+    }
+  },
+  { flush: 'sync' },
 )
 function retry(id: string) {
   sessions.delete(id)

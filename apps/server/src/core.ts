@@ -18,13 +18,14 @@ export type Req = FastifyRequest & {
 }
 export const uploadMaxMB = 5120
 export const chunkBytes = 8 * 1024 * 1024
-type PageKey = 'logs' | 'settings' | 'dictionaries'
+type PageKey = `desktop:${string}` | 'logs' | 'settings' | 'dictionaries'
 type PageAction = 'view' | 'create' | 'edit' | 'delete'
 export type Query = (
   parts: TemplateStringsArray,
   ...params: (string | number | null)[]
 ) => Promise<Record<string, string>[]>
 export type Context = {
+  desktopApps: { id: string; name: string }[]
   journal: ReturnType<typeof import('./journal.js').journal>
   stopUploads?: () => void
   modules: string[]

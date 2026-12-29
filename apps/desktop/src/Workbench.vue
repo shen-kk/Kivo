@@ -37,7 +37,11 @@ const props = defineProps<{
 const mode = defineModel<(typeof modes)[number]['key']>('mode', { required: true })
 const large = defineModel<boolean>('large', { required: true })
 const companion = defineModel<boolean>('companion', { required: true })
-const emit = defineEmits<{ select: [id: string] }>()
+function syncApps() {
+  void refreshSites()
+  emit('refresh')
+}
+const emit = defineEmits<{ select: [id: string]; refresh: [] }>()
 const modeIcons = { light: Sun, dark: Moon, system: Monitor }
 const search = ref<HTMLInputElement>()
 function clearSearch() {
@@ -156,7 +160,7 @@ onUnmounted(() => {
             :disabled="syncing"
             aria-label="刷新应用清单"
             :title="siteError || '同步当前账号的应用'"
-            @click="refreshSites"
+            @click="syncApps"
           >
             <RefreshCw :size="15" />{{ syncing ? '同步中' : siteError ? '重试' : '同步' }}
           </button>

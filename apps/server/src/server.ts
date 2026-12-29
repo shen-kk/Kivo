@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { desktopApps } from './desktopApps.js'
 import { journal } from './journal.js'
 import { Controller, Get, Module, HttpException, StreamableFile, type Type } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
@@ -18,10 +19,11 @@ const config = JSON.parse(
   readFileSync(new URL('../../../project.config.json', import.meta.url), 'utf8'),
 ).server
 const optional = (id: string) => import(id)
-export async function createServer(modules: string[] = config.modules) {
+export async function createServer(modules: string[] = config.modules, apps = desktopApps) {
   const dir = resolve(process.env.KIVO_DATA_DIR || '.kivo-data')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const ctx: Context = {
+    desktopApps: apps,
     journal: journal(dir),
     modules,
     dir,

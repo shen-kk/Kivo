@@ -77,7 +77,8 @@ test(
       readFileSync(new URL('../../project.config.json', import.meta.url)),
     ).server.modules.includes('permission')
     const modules = withPlans ? ['database', 'auth', 'permission'] : ['database', 'auth']
-    let app = await createServer(modules)
+    const desktopApps = [{ id: 'memo', name: '便签' }]
+    let app = await createServer(modules, desktopApps)
     try {
       const paths = (await app.inject('/openapi.json')).json().paths
       assert(paths['/api/v1/admin/teams/{id}'].put.responses[409])
@@ -104,6 +105,16 @@ test(
           ['viewer'],
         )
         assert.deepEqual(legacy.plans[0].accounts, ['viewer'])
+        if (withPlans) {
+          const oldUser = await login('viewer')
+          await call(admin, 'PUT', 'admin/permissions', [
+            { key: 'logs', title: '日志', visible: true, grants: { viewer: ['view'], editor: [] } },
+          ])
+          assert.deepEqual((await call(oldUser, 'GET', 'permissions/context')).permissions, {})
+          await call(oldUser, 'GET', 'admin/logs/access?team=' + oldTeam.id, undefined, 403)
+          await call(oldUser, 'GET', 'admin/logs/access', undefined, 403)
+          await call(admin, 'PUT', 'admin/permissions', [])
+        }
         await call(admin, 'PUT', teams + '/' + oldTeam.id, {
           action: 'archive',
           archived: true,
@@ -183,8 +194,25 @@ test(
           accounts: [],
           pages: [{ key: 'dictionaries', actions: ['view'] }],
         }
+        const permissions = async (who) =>
+          (await call(who, 'GET', 'permissions/context')).permissions
+        const dict = 'admin/dictionaries?team=' + team
+        assert.deepEqual(await permissions(person), {})
+        await call(person, 'GET', dict, undefined, 403)
         await grant(person, { action: 'plan', plan }, 403)
         await grant(admin, { action: 'plan', plan })
+        assert.deepEqual(await permissions(person), { dictionaries: ['view'] })
+        assert.deepEqual(await permissions(lead2), {})
+        assert.deepEqual(await permissions(worker), {})
+        await call(person, 'GET', dict)
+        await call(person, 'POST', dict, {}, 403)
+        await call(worker, 'GET', dict, undefined, 403)
+        await grant(person, { action: 'usePlans', enabled: true }, 403)
+        await grant(admin, { action: 'usePlans', enabled: false })
+        assert.deepEqual(await permissions(person), {})
+        await call(person, 'GET', dict, undefined, 403)
+        await grant(admin, { action: 'usePlans', enabled: true })
+        await call(person, 'GET', dict)
         await grant(
           person,
           {
@@ -236,6 +264,49 @@ test(
         ])
         await grant(admin, { action: 'deletePlan', id: (await details()).plans[0].id })
         await call(worker, 'GET', 'admin/dictionaries?team=' + team, undefined, 403)
+        await call(person, 'GET', dict, undefined, 403)
+        await grant(admin, { action: 'deletePlan', id: systemPlan.id })
+        assert.deepEqual(await permissions(person), {})
+        assert.deepEqual(await permissions(worker), {})
+        await grant(person, { action: 'deletePlan', id: (await details()).plans[0].id })
+        assert.deepEqual((await details()).plans, [])
+        await grant(admin, { action: 'plan', plan })
+        await grant(admin, { action: 'deletePlan', id: (await details()).plans[0].id })
+        assert.deepEqual(await permissions(person), {})
+        const appsFor = async (who) => (await call(who, 'GET', 'permissions/context')).desktopApps
+        assert.deepEqual(await appsFor(admin), desktopApps)
+        assert.deepEqual((await call(admin, 'GET', home)).desktopApps, desktopApps)
+        assert.deepEqual((await details()).desktopApps, [])
+        const appPlan = {
+          ...plan,
+          name: '桌面应用',
+          pages: [{ key: 'desktop:memo', actions: ['view'] }],
+        }
+        for (const page of [
+          { key: 'desktop:unknown', actions: ['view'] },
+          { key: 'desktop:memo', actions: ['view', 'edit'] },
+        ])
+          await grant(admin, { action: 'plan', plan: { ...appPlan, pages: [page] } }, 400)
+        await grant(admin, { action: 'plan', plan: appPlan })
+        assert.deepEqual(await appsFor(person), desktopApps)
+        assert.deepEqual(await appsFor(lead2), [])
+        assert.deepEqual(await appsFor(worker), [])
+        const cloud = 'auth/data/app.memo/note'
+        const scoped = cloud + '?team=' + team
+        const note = { owner: 'worker', revision: 0, value: 'test' }
+        await call(worker, 'GET', scoped, undefined, 403)
+        await call(worker, 'PUT', scoped, note, 403)
+        const id = (await details()).plans[0].id
+        await grant(person, { action: 'plan', id, plan: { ...appPlan, accounts: ['worker'] } })
+        assert.deepEqual(await appsFor(worker), desktopApps)
+        await call(worker, 'GET', cloud, undefined, 403)
+        await call(worker, 'GET', cloud + '?team=' + second.team, undefined, 403)
+        await call(worker, 'PUT', scoped, note)
+        assert.equal((await call(worker, 'GET', scoped)).value, 'test')
+        await grant(admin, { action: 'deletePlan', id })
+        assert.deepEqual(await appsFor(worker), [])
+        await call(worker, 'GET', scoped, undefined, 403)
+        await call(worker, 'PUT', scoped, { ...note, revision: 1 }, 403)
       }
       await call(admin, 'PUT', accounts + '/admin', edit, 403)
       const path = teams + '/' + (await call(admin, 'POST', teams, { name: '设计团队' }, 201)).id
@@ -372,7 +443,7 @@ test(
       )
       assert.deepEqual(race.map((r) => r.statusCode).sort(), [200, 409])
       await app.close()
-      app = await createServer(modules)
+      app = await createServer(modules, desktopApps)
       assert((await read(person)).rights.includes('add'))
       await write({ action: 'archive', archived: true }, admin)
       await call(person, 'GET', path, undefined, 403)

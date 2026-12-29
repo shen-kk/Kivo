@@ -120,6 +120,12 @@ export function plan(directory, name, requested = apps, options, { read, save, c
     ])
       copy('apps/server/' + f)
     write('apps/server/package.json', manifest)
+    if (selected.has('desktop')) copy('apps/server/src/desktopApps.ts')
+    else
+      save(
+        'apps/server/src/desktopApps.ts',
+        'export const desktopApps: { id: string; name: string }[] = []\n',
+      )
   }
   write('package.json', pkg)
   write('project.config.json', brand)

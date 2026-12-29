@@ -1,6 +1,6 @@
 import { createServer } from '../apps/server/dist/server.js'
 
-const app = await createServer()
+const app = await createServer(undefined, [{ id: 'memo', name: '便签' }])
 process.once('disconnect', async () => {
   await app.close()
   process.exit(0)

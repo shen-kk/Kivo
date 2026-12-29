@@ -29,7 +29,9 @@
 - 团队管理权限包括 view（查看成员）、createGroup（新建空分组）、rename（更名）、add（关联已有独立账号）、remove（移除独立成员，依赖查看）。add 仅适用于尚未指定负责人的旧团队，系统管理员账号不可加入。成员默认可查看成员，旧 guest 记录保留原限制。合并成员和各级分组授权后应用个人 allow、deny。移动分组会改变其下所有成员的继承结果。
 - 组织快照最多 12 层、250 个分组、1000 名成员和 100 套菜单方案。团队写操作携带团队 revision，账号更新携带独立的数字 revision。冲突返回 409，需重读后再提交。
 
-启用 permission 后，新团队默认启用方案，旧团队沿用原授权直至管理员切换。系统管理员维护系统方案，指定团队可使用的菜单与操作，不能代替负责人修改分组或个人分配。负责人分配系统方案，或在已开放的范围内组合团队方案。分组含下级，直接授权和继承方案取并集。收窄系统方案会同步限制团队自建方案，成员即使仍有会话也不能继续执行已撤销的操作。新账号没有旧角色的默认菜单授权。
+启用 permission 后，团队默认没有业务菜单。系统管理员为团队分配菜单和操作，负责人自动获得开放范围，并可为分组或个人分配系统授权或自行组合方案。分组含下级，直接授权和继承方案取并集。收窄或撤销系统授权会同步限制团队方案。暂停授权保留分配记录，团队不回退到旧角色权限。升级前请检查旧团队的授权状态。
+
+桌面端与服务端一起发布时，运行 `pnpm micro:sync` 同步微应用清单。团队详情的 `desktopApps` 为系统管理员提供全部已注册的受限应用，为负责人提供已开放应用。授权提交 `{"key":"desktop:memo","actions":["view"]}`（以 memo 为例）。权限上下文的 `desktopApps` 仅列出当前可打开的应用，元素为 `{ id, name }`。访问受限应用的 `GET/PUT /api/v1/auth/data/app.memo/{key}` 需传 `?team=团队ID`，系统管理员除外。数据仍归当前账号所有。
 
 后台通过 `GET /api/v1/permissions/context?team=团队ID` 获取可选团队、当前团队和有效权限。省略 team 时选首个可用团队。受方案约束的业务请求携带当前 team，服务端逐次验证成员身份、页面与操作。账号管理、团队管理、菜单与权限不接受方案授权。系统日志、上传设置和字典仍为全站共享，方案只控制能否访问。新增团队业务还需按会话验证资源所属团队，不可仅凭菜单授权放行。
 
@@ -58,7 +60,7 @@
 | GET、PUT /auth/data/{app}/{key}                    | 本人按应用保存的小型数据。GET 返回 owner、revision、value。PUT 提交这三个字段并返回新版本，冲突返回 409                                                                                                                             |
 | POST /auth/password                                | 本人提交 currentPassword 和 newPassword（6 至 256 个字符），成功后所有端重新登录                                                                                                                                                    |
 | DELETE /auth/sessions/{id}、POST /auth/logout      | 撤销本人的指定会话、退出当前会话                                                                                                                                                                                                    |
-| GET /permissions/context                           | 后台会话返回 teams、active、menus 和 permissions，支持 team 查询参数                                                                                                                                                                |
+| GET /permissions/context                           | 后台会话返回 teams、active、menus、desktopApps 和 permissions，支持 team 查询参数                                                                                                                                                                |
 | GET /permissions、PUT /admin/permissions           | 当前角色菜单和管理员配置                                                                                                                                                                                                            |
 | GET /auth/dictionaries/{code}                      | 读取有序选项，含停用项，供登录用户回显历史记录                                                                                                                                                                                      |
 | GET、POST /admin/dictionaries                      | 读取目录或创建字典。创建时提交 code、name、note 和 items                                                                                                                                                                            |

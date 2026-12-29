@@ -133,7 +133,7 @@ function defaults() {
     <section class="org-panel org-bar access-bar">
       <div class="org-tabs">
         <button :aria-pressed="!editingMenu" @click="mode(false)">
-          <ShieldCheck />{{ connected ? '团队权限方案' : '角色权限' }}
+          <ShieldCheck />{{ connected ? '团队菜单授权' : '角色权限' }}
         </button>
         <button :aria-pressed="editingMenu" @click="mode(true)"><PanelLeft />菜单设置</button>
       </div>

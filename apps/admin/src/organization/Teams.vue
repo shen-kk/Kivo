@@ -102,7 +102,11 @@ const { items, query, total, size, page } = useSearch(members, (m) => m.account)
 const focused = computed(() => items.value.find((m) => m.account === focus.value) ?? items.value[0])
 const assigned = computed(() => {
   const member = focused.value
-  return member ? (team.value?.plans?.filter((p) => appliesTo(p, member, nodes.value)) ?? []) : []
+  return member
+    ? (team.value?.plans?.filter((p) =>
+        member.account === team.value?.owner ? !p.delegated : appliesTo(p, member, nodes.value),
+      ) ?? [])
+    : []
 })
 async function refreshTeam(id = active.value, group = selected.value) {
   const user = identity.value
@@ -229,6 +233,12 @@ function choose(id: string) {
           >
             <ShieldCheck />{{ managingPlans ? '返回成员' : '菜单权限方案' }}
           </button>
+          <RouterLink
+            v-if="admin && !team.archived && hasModule('permission')"
+            class="new-team"
+            :to="{ path: '/access', query: { team: team.id } }"
+            ><ShieldCheck />分配菜单</RouterLink
+          >
           <hr />
           <div class="org-section">
             <h3>组织结构</h3>
@@ -344,7 +354,7 @@ function choose(id: string) {
                 ]"
               />
             </div>
-            <Button title="刷新团队" aria-label="刷新团队" :loading="busy" @click="load()"
+            <Button title="刷新团队" aria-label="刷新团队" :loading="busy" @click="refreshTeam()"
               ><RefreshCw
             /></Button>
           </div>
@@ -440,7 +450,7 @@ function choose(id: string) {
           <div v-if="team.plans && hasModule('permission')" class="profile-pair">
             <span>菜单方案</span
             ><strong>{{
-              team.usePlans ? assigned.map((p) => p.name).join('、') || '未分配' : '沿用原权限'
+              team.usePlans ? assigned.map((p) => p.name).join('、') || '未分配' : '未开放'
             }}</strong>
           </div>
           <hr />

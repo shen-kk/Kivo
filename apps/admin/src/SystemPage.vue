@@ -594,7 +594,7 @@ const sizeOptions = computed(() =>
             >自定义扩展名<Input
               v-model:value="custom"
               :disabled="!canEdit || saving"
-              placeholder="例如 docx, xlsx, zip, tar.gz"
+              placeholder="请输入扩展名，多个用逗号分隔"
               allow-clear
           /></label>
           <small>多个后缀用逗号或空格分隔，最多 100 种。按文件名匹配的文件仅供下载。</small>
@@ -627,7 +627,7 @@ const sizeOptions = computed(() =>
           :status="validFolder ? undefined : 'error'"
           v-model:value="policy.directory"
           :disabled="!canEdit || saving"
-          placeholder="例如 media/images"
+          placeholder="请输入子目录，多级目录用 / 分隔"
           :maxlength="160"
         />
         <p role="alert" v-if="!validFolder">

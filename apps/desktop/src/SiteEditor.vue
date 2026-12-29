@@ -218,14 +218,14 @@ defineExpose({ show, visible })
           v-model="url"
           @input="onInput"
           @change="lookup()"
-          placeholder="粘贴网址，例如 https://example.com"
+          placeholder="请输入或粘贴网址"
           autocomplete="off"
           spellcheck="false"
       /></label>
       <label
         >应用名称<input
           v-model="name"
-          placeholder="输入你喜欢的名称"
+          placeholder="请输入应用名称"
           maxlength="60"
           autocomplete="off"
       /></label>

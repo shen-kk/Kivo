@@ -114,7 +114,7 @@ defineExpose({ open })
               ><label
                 >团队名称<Input
                   v-model:value="draft.teamName"
-                  placeholder="如 设计工作室"
+                  placeholder="请输入团队名称"
                   :maxlength="48"
               /></label>
               <p>以下账号将成为团队负责人，可自行创建成员账号和管理分组。</p></template
@@ -127,7 +127,7 @@ defineExpose({ open })
                   v-model:value="groups"
                   option-filter-prop="label"
                   :options="flatten(team.groups).map((g) => ({ value: g.id, label: g.path }))"
-                  placeholder="可选多个分组"
+                  placeholder="请选择分组，可多选"
               /></label>
               <p>登录账号在全平台唯一。加入分组后，成员会自动获得该组的菜单方案。</p>
             </template>
@@ -139,7 +139,7 @@ defineExpose({ open })
                 autocomplete="off"
                 :disabled="!!selected"
                 :maxlength="64"
-                placeholder="如 lin.xiao，创建后不可更改"
+                placeholder="请输入登录账号，创建后不可更改"
             /></label>
             <label
               >显示名称<Input
@@ -183,6 +183,7 @@ defineExpose({ open })
             <label
               >确认密码<Input
                 v-model:value="draft.confirm"
+                placeholder="请再次输入密码"
                 type="password"
                 autocomplete="new-password"
                 :maxlength="256"

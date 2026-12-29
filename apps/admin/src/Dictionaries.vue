@@ -286,7 +286,7 @@ const color = (tone: string) => (tone === 'default' ? 'var(--muted)' : 'var(--' 
             >字典名称<Input
               v-model:value="meta.name"
               :maxlength="48"
-              placeholder="例如，优先级"
+              placeholder="请输入字典名称"
               autofocus
           /></label>
           <label
@@ -294,7 +294,7 @@ const color = (tone: string) => (tone === 'default' ? 'var(--muted)' : 'var(--' 
               v-model:value="meta.code"
               :disabled="dialog === 'edit'"
               :maxlength="64"
-              placeholder="例如，priority"
+              placeholder="请输入字典编码，以小写字母开头"
           /></label>
           <p>小写字母开头，可用数字、下划线和短横线。创建后编码固定。</p>
           <label
@@ -318,7 +318,7 @@ const color = (tone: string) => (tone === 'default' ? 'var(--muted)' : 'var(--' 
             >选项名称<Input
               v-model:value="draft.label"
               :maxlength="64"
-              placeholder="界面显示的文字，例如 紧急"
+              placeholder="请输入界面显示的选项名称"
               autofocus
           /></label>
           <label
@@ -326,7 +326,7 @@ const color = (tone: string) => (tone === 'default' ? 'var(--muted)' : 'var(--' 
               v-model:value="draft.value"
               :maxlength="64"
               :disabled="dialog === 'change'"
-              placeholder="业务保存的值，例如 urgent"
+              placeholder="请输入保存到数据中的选项值"
           /></label>
           <p>保存后选项值固定。要替换旧值，请先停用旧选项。</p>
           <div class="line wrap">
@@ -353,7 +353,7 @@ const color = (tone: string) => (tone === 'default' ? 'var(--muted)' : 'var(--' 
             v-model="batch"
             aria-label="批量选项"
             rows="7"
-            placeholder="low 低&#10;normal 普通&#10;high 高"
+            placeholder="每行输入一个选项值和名称，用空格分隔"
           ></textarea>
           <p>新增 {{ batch.trim() ? batch.trim().split('\n').length : 0 }} 项，保留原有选项。</p>
         </template>

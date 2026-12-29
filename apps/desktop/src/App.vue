@@ -8,13 +8,35 @@ import Workbench from './Workbench.vue'
 import SiteView from './SiteView.vue'
 import { openInBrowser, sites } from './sites'
 import SiteImport from './SiteImport.vue'
-import { account, adminRequest, avatar, role, logout, signingOut, displayName } from './session'
+import {
+  access,
+  accessPending,
+  accessFailed,
+  refreshAccess,
+  canOpen,
+  account,
+  adminRequest,
+  avatar,
+  role,
+  logout,
+  signingOut,
+  displayName,
+} from './session'
 import WindowControls from './WindowControls.vue'
 import { localApps } from './localApps'
 import { catalog, assistantName } from './catalog'
 import happy from '../../../packages/ui/src/elephant-happy.webp'
 import { brand, palette } from '@kit/design'
-import { AppProvider, Button, Switch, Modal, Logo, ElephantCompanion, CopyButton } from '@kit/ui'
+import {
+  AppProvider,
+  Button,
+  Select,
+  Switch,
+  Modal,
+  Logo,
+  ElephantCompanion,
+  CopyButton,
+} from '@kit/ui'
 import {
   Check,
   Globe,
@@ -55,9 +77,15 @@ watch(readTheme, () => window.dispatchEvent(new Event('kivo-theme')))
 const props = defineProps<{ withAdmin: boolean }>()
 const appName = brand.name === '应用模板' ? '桌面应用' : brand.name
 const builtins = catalog(props.withAdmin)
+const hasProtected = props.withAdmin && localApps.some((app) => app.desktopLogin)
+function syncAccess() {
+  if (hasProtected && account.value) void refreshAccess()
+}
 const launchers = computed(() => [
   ...sites.value.map((site) => ({ ...site, description: new URL(site.url).host })),
-  ...builtins,
+  ...builtins.filter(
+    (app) => !app.desktopLogin || app.id === '@admin' || !account.value || canOpen(app.id),
+  ),
 ])
 const active = ref('@home')
 const site = computed(() => sites.value.find((item) => item.id === active.value))
@@ -84,9 +112,20 @@ const loginFor = computed(() =>
       ? local.value.name
       : '',
 )
-watch(account, (user) => {
-  if (user && active.value === '@login') void openApp('@home')
-})
+const checkingApp = computed(
+  () => checking.value || (local.value?.desktopLogin && accessPending.value),
+)
+const denied = computed(
+  () => local.value?.desktopLogin && account.value && !canOpen(local.value.id),
+)
+watch(
+  account,
+  (user) => {
+    if (user && active.value === '@login') void openApp('@home')
+    else if (user && active.value !== '@admin') syncAccess()
+  },
+  { flush: 'sync' },
+)
 let sequence = 0
 async function openApp(id: string) {
   if (settings.siteBrowser === 'external') {
@@ -97,7 +136,9 @@ async function openApp(id: string) {
   unavailable.value = false
   checking.value = false
   const attempt = ++sequence
+  if (id === '@home') syncAccess()
   if (!local.value?.desktopLogin) return
+  if (account.value) return syncAccess()
   checking.value = true
   try {
     const [status] = await adminRequest('auth/me', 'GET')
@@ -279,6 +320,21 @@ function reset() {
           <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" :size="17" />
         </button>
         <div class="drag-space"></div>
+        <template v-if="active === '@home' && hasProtected && account">
+          <span v-if="accessFailed" role="status"
+            >无法获取应用权限<button @click="syncAccess">重试</button></span
+          >
+          <Select
+            v-else-if="access && access.teams.length > 1"
+            size="small"
+            aria-label="当前团队"
+            style="width: 160px"
+            :value="access.active"
+            :disabled="accessPending"
+            :options="access.teams.map((t) => ({ value: t.id, label: t.name }))"
+            @change="(id) => refreshAccess(String(id))"
+          />
+        </template>
         <span v-if="inMain && failed" role="status">
           <CircleAlert :size="14" />保存失败，请检查本机存储
           <button @click="save">重试</button>
@@ -297,9 +353,15 @@ function reset() {
         </button>
         <WindowControls />
       </header>
-      <div v-if="checking || unavailable" class="gate" role="status">
-        {{ checking ? '正在检查登录状态…' : '无法连接管理服务' }}
-        <Button v-if="unavailable" @click="openApp(active)">重试</Button>
+      <div v-if="checkingApp || unavailable || denied" class="gate" role="status">
+        {{
+          checkingApp
+            ? '正在检查访问权限…'
+            : unavailable || accessFailed
+              ? '无法连接管理服务'
+              : '当前团队未授予此应用的打开权限，请联系负责人或返回工作台切换团队。'
+        }}
+        <Button v-if="!checkingApp" @click="openApp(active)">重试</Button>
       </div>
       <iframe
         v-else-if="active === '@admin' || loginFor"
@@ -316,7 +378,7 @@ function reset() {
         v-if="localApps.length"
         :key="account"
         :account="account"
-        :active="!checking && !unavailable && !loginFor ? local?.id : undefined"
+        :active="!checkingApp && !unavailable && !loginFor && !denied ? local?.id : undefined"
         :accent="settings.accent"
         :mode="settings.mode"
         @theme="updateTheme"
@@ -388,6 +450,7 @@ function reset() {
         v-model:companion="settings.companion"
         :compact="settings.compact"
         @select="openApp"
+        @refresh="syncAccess"
       />
       <ElephantCompanion
         v-if="inSettings && dock && settings.companion && !floating && !collapsed"
